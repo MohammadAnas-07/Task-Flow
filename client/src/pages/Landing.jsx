@@ -65,10 +65,6 @@ export default function Landing() {
             animate="visible"
             variants={stagger}
           >
-            <motion.div variants={fadeIn} className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#F5F5F7] text-[#1D1D1F] text-sm font-medium mb-8 border border-black/5">
-              <span className="flex h-2 w-2 rounded-full bg-[#0066CC]"></span>
-              TaskFlow is here
-            </motion.div>
             <motion.h1 variants={fadeIn} className="text-5xl md:text-[72px] font-semibold tracking-tight leading-[1.05] mb-6">
               Organize work. <br className="hidden sm:block" />
               <span className="text-[#6E6E73]">Without the chaos.</span>
