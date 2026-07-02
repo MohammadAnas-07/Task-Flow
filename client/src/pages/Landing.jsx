@@ -306,7 +306,7 @@ export default function Landing() {
                        <BrainCircuit className="w-32 h-32" />
                      </div>
                      <div className="flex flex-col md:flex-row gap-6 relative z-10">
-                       <div className="md:w-1/3 md:border-b md:border-b-0 md:border-r border-[#E8E8ED] pb-4 md:pb-0 pr-0 md:pr-4">
+                       <div className="md:w-1/3 md:border-b-0 md:border-r border-[#E8E8ED] pb-4 md:pb-0 pr-0 md:pr-4">
                          <p className="text-[13px] font-medium text-[#6E6E73] mb-2">Project Health</p>
                          <div className="flex items-end gap-2">
                            <span className="text-[48px] font-semibold leading-none tracking-tight">92</span>
@@ -318,6 +318,7 @@ export default function Landing() {
                        </div>
                        <div className="md:w-2/3">
                          <div className="flex items-center gap-2 mb-4">
+                          
                            <Sparkles className="w-4 h-4 text-[#0066CC]" />
                            <span className="text-[15px] font-semibold">AI Insights</span>
                          </div>
