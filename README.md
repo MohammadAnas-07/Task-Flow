@@ -303,16 +303,18 @@ task-flow/
 
 ---
 
-## Deployment on Railway
+## Deployment (Vercel, Render, Neon)
 
-1. Push to a GitHub repository.
-2. In Railway, create a new project from GitHub.
-3. Create **two services** from the same repo:
-   - **server**: Root `/server`, build: `npx prisma generate && npx prisma db push`, start: `node src/index.js`
-   - **client**: Root `/client`, build: `npm run build`, start: `npx serve dist -s -l $PORT`
-4. Add a **PostgreSQL** database service.
-5. Set server env vars: `DATABASE_URL`, `JWT_SECRET`, `CLIENT_URL`, `NODE_ENV=production`
-6. Set client env var: `VITE_API_URL=https://your-server.up.railway.app/api`
+1. **Database (Neon)**: Create a free PostgreSQL database on Neon.tech and copy the connection string.
+2. **Backend (Render)**:
+   - Create a new Web Service on Render connected to your GitHub repo.
+   - Root Directory: `server`, Build Command: `npm install`, Start Command: `npm start`.
+   - Add Environment Variables: `DATABASE_URL` (from Neon), `JWT_SECRET`, `CLIENT_URL` (your frontend URL), and `SERVER_URL` (your backend URL).
+3. **Frontend (Vercel)**:
+   - Create a new Project on Vercel connected to your GitHub repo.
+   - Root Directory: `client`, Framework Preset: `Vite`.
+   - Add Environment Variable: `VITE_API_URL` (your Render backend URL).
+4. Make sure to update your Google Cloud Console OAuth settings with your new Render backend and Vercel frontend URLs.
 
 ---
 
