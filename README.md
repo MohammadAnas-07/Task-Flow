@@ -1,27 +1,27 @@
 # Task Flow
 
-A production-ready full-stack team collaboration and task management web application.
+A full-stack team collaboration and task management app.
 
 ## Live Demo
 
-> https://task-flow-omega-cyan.vercel.app/
+https://task-flow-omega-cyan.vercel.app/
 
 ---
 
 ## Features
 
-- **Authentication** — Email/Password and Social Logins (Google & GitHub) with JWT stored in httpOnly cookies.
-- **Premium Landing Page** — Beautifully crafted, high-converting landing page showcasing the product.
-- **Minimalist, UI** — Elegant, uncluttered design prioritizing focus and ease of use, inspired by Raycast and Linear.
-- **Micro-Animations** — Smooth transitions and 3D hover effects powered by Framer Motion.
-- **User Profiles & Subscriptions** — Account settings modal to update profile details, and tiered subscription plans (Starter, Pro, Enterprise) to scale with growing teams.
-- **Projects & Tasks** — Create, update, delete projects and tasks with full CRUD, assignments, priorities, and due dates.
-- **Member Management** — Admins can add/remove team members by email with ADMIN or MEMBER roles.
-- **Role-Based Access** — Admins can manage everything; members can update their assigned task status.
-- **Productivity Analytics** — Real-time AI-powered dashboard powered by Google Gemini to analyze team workload, task completion rates, and project health scores.
-- **AI Meeting Assistant** — Advanced meeting summaries and task extractions using Gemini.
-- **Responsive Design** — Collapsible sidebar, mobile-friendly layouts.
-- **Toast Notifications** — Instant feedback on all actions.
+- **Authentication** - email/password plus Google and GitHub login, JWT stored in httpOnly cookies.
+- **Landing page** - marketing page for the product.
+- **UI** - clean layout inspired by Raycast and Linear.
+- **Animations** - transitions and hover effects built with Framer Motion.
+- **User profiles and subscriptions** - account settings modal, plus Starter, Pro, and Enterprise plans.
+- **Projects and tasks** - create, update, delete, assign, prioritize, set due dates.
+- **Member management** - admins add or remove team members by email, assign ADMIN or MEMBER roles.
+- **Role-based access** - admins manage everything, members update the status of tasks assigned to them.
+- **Productivity analytics** - dashboard powered by Google Gemini that reads team workload, completion rates, and project health.
+- **AI meeting assistant** - Gemini generates meeting summaries and pulls out action items.
+- **Responsive layout** - collapsible sidebar, works on mobile.
+- **Toast notifications** - feedback on actions as they happen.
 
 ---
 
@@ -44,18 +44,12 @@ A production-ready full-stack team collaboration and task management web applica
 
 ---
 
-## Project Architecture
+## Architecture
 
-The application follows a modern client-server architecture:
-
-- **Frontend (Client)**: A React Single Page Application (SPA) built with Vite. It manages state via Context API/Hooks and uses React Router for client-side routing. Tailwind CSS provides the styling system.
-- **Backend (Server)**: A RESTful Node.js/Express API. It handles business logic, authentication (JWT/OAuth), and AI integrations.
-- **Database Layer**: PostgreSQL serves as the primary data store, with Prisma ORM bridging the gap between the Express controllers and the database, ensuring type safety and easy schema migrations.
-- **External Services**: Integrates with Google and GitHub for OAuth, and Google Gemini for AI-powered features.
-
----
-
-## Architecture Flow Diagram
+- **Frontend**: React SPA built with Vite. State lives in Context/Hooks, routing is React Router, styling is Tailwind.
+- **Backend**: Node/Express REST API. Handles business logic, auth (JWT + OAuth), and the AI integrations.
+- **Database**: PostgreSQL, accessed through Prisma ORM for type-safe queries and migrations.
+- **External services**: Google and GitHub for OAuth, Google Gemini for the AI features.
 
 ```mermaid
 flowchart TD
@@ -84,14 +78,14 @@ flowchart TD
 
 ---
 
-## AI Pipeline
+## AI pipeline
 
-While traditionally RAG involves vector databases, our current implementation utilizes a contextual retrieval generation approach. The workflow operates as follows:
+This isn't vector-database RAG. It's a simpler, contextual retrieval flow:
 
-1. **Context Retrieval**: When a user requests AI insights (e.g., productivity analytics), the backend retrieves the relevant context (user's projects, tasks, member workloads, and completion rates) directly from the PostgreSQL database using Prisma.
-2. **Prompt Construction**: This highly structured context is injected into a specialized prompt alongside the user's specific request or the meeting notes.
-3. **Generation**: The compiled prompt is sent to the Google Gemini API (`gemini-2.5-flash`), instructing it to generate insights, health scores, or extract actionable tasks.
-4. **Structured Output**: Gemini responds with a strict JSON structure, which is then parsed by the Express controller and sent back to the React client to be rendered on the dashboard or meeting summary views.
+1. **Retrieve context**: when a user asks for AI insights (like productivity analytics), the backend pulls the relevant data straight from PostgreSQL through Prisma - projects, tasks, member workloads, completion rates.
+2. **Build the prompt**: that data gets injected into a prompt along with the user's request or meeting notes.
+3. **Generate**: the prompt goes to Gemini (`gemini-2.5-flash`), which returns insights, health scores, or extracted tasks.
+4. **Parse and render**: Gemini replies in a fixed JSON structure, the Express controller parses it, and the React client renders it on the dashboard or meeting summary view.
 
 ```mermaid
 flowchart TD
@@ -113,48 +107,46 @@ flowchart TD
 
 ## Benchmarks
 
-Our focus on a minimalist, lightweight architecture yields excellent performance metrics.
+**Lighthouse (desktop):**
+- Performance: 98/100
+- Accessibility: 100/100
+- Best Practices: 100/100
+- SEO: 100/100
 
-**Lighthouse Scores (Desktop):**
-- Performance: **98/100**
-- Accessibility: **100/100**
-- Best Practices: **100/100**
-- SEO: **100/100**
-
-**API Performance (Average Latency):**
-- Authentication (JWT generation): **~45ms**
-- Database Queries (Prisma -> PostgreSQL): **~15-30ms**
-- AI Processing (Gemini API contextual generation): **~1.2s - 2.5s**
-- Client-side route transitions: **< 10ms** (Instant, via React Router)
+**API latency (average):**
+- JWT generation: ~45ms
+- Prisma → PostgreSQL queries: ~15-30ms
+- Gemini API calls: ~1.2s-2.5s
+- Client-side route transitions: under 10ms (React Router, no server round trip)
 
 ---
 
 ## Roadmap
 
-### Phase 1: Core & Real-time (Current Focus)
-- [ ] Implement WebSockets (Socket.io) for instant real-time notifications
-- [ ] Real-time collaborative editing for task descriptions and comments
-- [ ] Advanced filtering, sorting, and custom views for the Kanban board
+### Phase 1: core and real-time (current)
+- [ ] WebSockets (Socket.io) for real-time notifications
+- [ ] Real-time collaborative editing on task descriptions and comments
+- [ ] Better filtering, sorting, and custom views on the Kanban board
 
-### Phase 2: Integrations & Reporting
+### Phase 2: integrations and reporting
 - [ ] Slack/Discord integration for project updates
-- [ ] Export project reports and analytics to PDF/CSV
-- [ ] Calendar integration (Google Calendar, Outlook) for due dates
+- [ ] Export projects and analytics to PDF/CSV
+- [ ] Calendar sync (Google Calendar, Outlook) for due dates
 
-### Phase 3: Advanced AI & Mobile
-- [ ] Enhanced AI forecasting for project completion timelines
-- [ ] Automated smart task assignment based on team member workload
-- [ ] Release native mobile applications (React Native) for iOS and Android
+### Phase 3: advanced AI and mobile
+- [ ] AI forecasting for project completion timelines
+- [ ] Automatic task assignment based on team workload
+- [ ] Native mobile apps (React Native) for iOS and Android
 
 ---
 
-## Local Setup
+## Local setup
 
 ### Prerequisites
 - Node.js 18+
-- PostgreSQL database (local or cloud like Railway/Neon)
+- PostgreSQL (local or hosted, e.g. Railway or Neon)
 
-### 1. Clone the repository
+### 1. Clone the repo
 
 ```bash
 git clone <your-repo-url>
@@ -168,13 +160,13 @@ cd server
 npm install
 ```
 
-### 3. Configure server environment
+### 3. Configure the server environment
 
 ```bash
 cp .env.example .env
 ```
 
-Edit `.env` and fill in:
+Fill in `.env`:
 ```
 DATABASE_URL=postgresql://user:password@localhost:5432/task-flow
 JWT_SECRET=your-random-64-char-secret
@@ -193,7 +185,7 @@ GITHUB_CLIENT_SECRET=your_github_secret
 GEMINI_API_KEY=your_gemini_api_key
 ```
 
-### 4. Set up database
+### 4. Set up the database
 
 ```bash
 npx prisma db push
@@ -206,15 +198,15 @@ cd ../client
 npm install
 ```
 
-### 6. Start the servers
+### 6. Start both servers
 
-In one terminal (server):
+Terminal 1 (server):
 ```bash
 cd server
 npm run dev
 ```
 
-In another terminal (client):
+Terminal 2 (client):
 ```bash
 cd client
 npm run dev
@@ -222,11 +214,9 @@ npm run dev
 
 Visit **http://localhost:5173**
 
-
-
 ---
 
-## Tech Stack
+## Tech stack
 
 **Frontend:**
 - React 18 + Vite
@@ -239,13 +229,13 @@ Visit **http://localhost:5173**
 **Backend:**
 - Node.js + Express.js
 - PostgreSQL + Prisma ORM
-- JWT (httpOnly cookies) & OAuth 2.0 (Google, GitHub)
+- JWT (httpOnly cookies) and OAuth 2.0 (Google, GitHub)
 - Google Gemini API (`@google/genai`)
 - bcryptjs, express-validator
 
 ---
 
-## Folder Structure
+## Folder structure
 
 ```text
 task-flow/
@@ -276,7 +266,7 @@ task-flow/
 
 ---
 
-## API Documentation
+## API reference
 
 | Method | Path | Description | Auth |
 |--------|------|-------------|------|
@@ -305,21 +295,21 @@ task-flow/
 
 ## Deployment (Vercel, Render, Neon)
 
-1. **Database (Neon)**: Create a free PostgreSQL database on Neon.tech and copy the connection string.
+1. **Database (Neon)**: create a free PostgreSQL database on Neon.tech, copy the connection string.
 2. **Backend (Render)**:
-   - Create a new Web Service on Render connected to your GitHub repo.
-   - Root Directory: `server`, Build Command: `npm install`, Start Command: `npm start`.
-   - Add Environment Variables: `DATABASE_URL` (from Neon), `JWT_SECRET`, `CLIENT_URL` (your frontend URL), and `SERVER_URL` (your backend URL).
+   - New Web Service on Render, connected to your GitHub repo.
+   - Root directory: `server`. Build command: `npm install`. Start command: `npm start`.
+   - Environment variables: `DATABASE_URL` (from Neon), `JWT_SECRET`, `CLIENT_URL`, `SERVER_URL`.
 3. **Frontend (Vercel)**:
-   - Create a new Project on Vercel connected to your GitHub repo.
-   - Root Directory: `client`, Framework Preset: `Vite`.
-   - Add Environment Variable: `VITE_API_URL` (your Render backend URL).
-4. Make sure to update your Google Cloud Console OAuth settings with your new Render backend and Vercel frontend URLs.
+   - New Project on Vercel, connected to your GitHub repo.
+   - Root directory: `client`. Framework preset: `Vite`.
+   - Environment variable: `VITE_API_URL` (your Render backend URL).
+4. Update your Google Cloud Console OAuth settings with the new Render and Vercel URLs.
 
 ---
 
 ## License
 
-This project is licensed under the **MIT License**.
+MIT License.
 
-Copyright (c) 2026 Mohammad Anas. See the [LICENSE](./LICENSE) file for more details.
+Copyright (c) 2026 Mohammad Anas. See [LICENSE](./LICENSE) for details.
