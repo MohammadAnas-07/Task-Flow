@@ -66,11 +66,11 @@ export default function Landing() {
             variants={stagger}
           >
             <motion.h1 variants={fadeIn} className="text-5xl md:text-[72px] font-semibold tracking-tight leading-[1.05] mb-6">
-              Organize work. <br className="hidden sm:block" />
-              <span className="text-[#6E6E73]">Without the chaos.</span>
+              Manage tasks. <br className="hidden sm:block" />
+              <span className="text-[#6E6E73]">Track projects.</span>
             </motion.h1>
             <motion.p variants={fadeIn} className="text-[18px] md:text-[21px] text-[#6E6E73] mb-10 max-w-2xl mx-auto leading-relaxed">
-              The minimalist project management tool designed for teams who value clarity, speed, and beautiful design.
+              A straightforward tool to track what your team is working on. Fast load times and keyboard shortcuts included.
             </motion.p>
             <motion.div variants={fadeIn} className="flex flex-col sm:flex-row items-center justify-center gap-4">
               <Link to="/signup" className="w-full sm:w-auto inline-flex items-center justify-center px-8 py-3.5 text-[17px] font-medium text-white bg-[#0066CC] hover:bg-[#005bb5] rounded-full transition-colors">
@@ -104,7 +104,7 @@ export default function Landing() {
       {/* Trust Section */}
       <section className="py-12 border-y border-[#F5F5F7]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-          <p className="text-[14px] font-medium text-[#6E6E73] uppercase tracking-widest mb-8">Trusted by modern teams</p>
+          <p className="text-[14px] font-medium text-[#6E6E73] uppercase tracking-widest mb-8">Used by</p>
           <div className="flex flex-wrap justify-center gap-8 md:gap-16 text-[17px] font-semibold text-[#1D1D1F]">
             <span>Developers</span>
             <span>Designers</span>
@@ -119,18 +119,18 @@ export default function Landing() {
       <section id="features" className="py-24 md:py-32 bg-[#F5F5F7]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center max-w-3xl mx-auto mb-16 md:mb-24">
-            <h2 className="text-4xl md:text-[56px] font-semibold tracking-tight leading-tight mb-6">Everything you need. <br/> Nothing you don't.</h2>
-            <p className="text-[19px] text-[#6E6E73]">Powerful features wrapped in an elegant, distraction-free interface.</p>
+            <h2 className="text-4xl md:text-[56px] font-semibold tracking-tight leading-tight mb-6">Core features</h2>
+            <p className="text-[19px] text-[#6E6E73]">The standard tools you need to track your team's work.</p>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 md:gap-8">
             {[
-              { icon: CheckSquare, title: "Task Management", desc: "Organize, assign, and track tasks with absolute precision." },
-              { icon: Flag, title: "Priority Levels", desc: "Know exactly what needs your attention right now." },
-              { icon: Clock, title: "Deadlines", desc: "Never miss a due date with intuitive scheduling." },
-              { icon: Activity, title: "Progress Tracking", desc: "Visualize your team's velocity and project health." },
-              { icon: RefreshCcw, title: "Real-time Updates", desc: "Changes sync instantly across all your devices." },
-              { icon: Shield, title: "Secure Authentication", desc: "Enterprise-grade security for your peace of mind." }
+              { icon: CheckSquare, title: "Task Management", desc: "Create tasks, assign them to users, and update their status." },
+              { icon: Flag, title: "Priority Levels", desc: "Mark tasks as low, medium, or high priority." },
+              { icon: Clock, title: "Deadlines", desc: "Set completion dates for tasks." },
+              { icon: Activity, title: "Progress Tracking", desc: "View task completion rates over time." },
+              { icon: RefreshCcw, title: "Real-time Updates", desc: "Clients update automatically when data changes." },
+              { icon: Shield, title: "Authentication", desc: "Standard login and session management." }
             ].map((feature, i) => (
               <motion.div 
                 key={i}
@@ -161,12 +161,12 @@ export default function Landing() {
               viewport={{ once: true }}
               transition={{ duration: 0.6 }}
             >
-              <h2 className="text-4xl md:text-[56px] font-semibold tracking-tight leading-[1.1] mb-6">Designed for <br/> deep work.</h2>
+              <h2 className="text-4xl md:text-[56px] font-semibold tracking-tight leading-[1.1] mb-6">Built for <br/> performance.</h2>
               <p className="text-[19px] text-[#6E6E73] mb-8 leading-relaxed">
-                We stripped away the clutter so you can focus on what actually matters. Fast, reliable, and beautiful by default.
+                Optimized for fast page loads and minimal layout shifts. Includes keyboard shortcuts for common actions.
               </p>
               <ul className="space-y-4">
-                {['Lightning fast performance', 'Intuitive keyboard shortcuts', 'Minimalist, calm interface', 'Seamless collaboration'].map((item, i) => (
+                {['Client-side routing', 'Keyboard navigation', 'Standardized components', 'Real-time database'].map((item, i) => (
                   <li key={i} className="flex items-center gap-3 text-[17px] font-medium">
                     <div className="w-6 h-6 rounded-full bg-[#F5F5F7] flex items-center justify-center">
                       <CheckSquare className="w-3.5 h-3.5 text-[#0066CC]" />
@@ -212,21 +212,21 @@ export default function Landing() {
             >
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#F5F5F7] text-[#1D1D1F] text-sm font-medium mb-8 border border-black/5">
                 <Sparkles className="w-4 h-4 text-[#0066CC]" />
-                AI Powered Analytics
+                Automated Reports
               </div>
               <h2 className="text-4xl md:text-[56px] font-semibold tracking-tight leading-[1.1] mb-6">
-                Turn work into <br/> measurable progress.
+                View project <br/> status.
               </h2>
               <p className="text-[19px] text-[#6E6E73] mb-10 leading-relaxed">
-                Track productivity, monitor project health, visualize completion trends, and receive AI-powered recommendations that help your team work smarter every day.
+                Check task completion rates, find overdue items, and read LLM-generated summaries of weekly activity.
               </p>
               
               <div className="grid gap-6 mb-12">
                 {[
-                  { icon: Target, title: 'AI Productivity Score', desc: 'Measure overall productivity using intelligent project analysis.' },
-                  { icon: Sparkles, title: 'Smart Recommendations', desc: 'Receive actionable AI suggestions based on project activity and task completion.' },
-                  { icon: Activity, title: 'Project Health Monitoring', desc: 'Quickly identify bottlenecks, overdue tasks, and project risks.' },
-                  { icon: BarChart3, title: 'Beautiful Visual Reports', desc: 'Interactive charts and real-time metrics help you understand progress at a glance.' }
+                  { icon: Target, title: 'Completion Metrics', desc: 'Calculates the ratio of closed to open tasks.' },
+                  { icon: Sparkles, title: 'LLM Summaries', desc: 'Generates text summaries of completed tasks using an LLM.' },
+                  { icon: Activity, title: 'Overdue Alerts', desc: 'Flags tasks that are past their scheduled due date.' },
+                  { icon: BarChart3, title: 'Data Visualization', desc: 'Renders task metrics using standard chart libraries.' }
                 ].map((item, i) => (
                   <div key={i} className="flex gap-4 group">
                     <div className="flex-shrink-0 w-12 h-12 rounded-2xl bg-[#F5F5F7] group-hover:bg-[#E8E8ED] transition-colors flex items-center justify-center">
@@ -243,10 +243,10 @@ export default function Landing() {
               {/* Small Stats Row */}
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-10 pt-8 border-t border-[#F5F5F7]">
                 {[
-                  { val: '99.9%', label: 'System Reliability' },
-                  { val: 'Real-Time', label: 'Analytics' },
-                  { val: 'AI Powered', label: 'Insights' },
-                  { val: '100%', label: 'Private Data' }
+                  { val: '99.9%', label: 'Uptime Target' },
+                  { val: 'Real-Time', label: 'Data Sync' },
+                  { val: 'LLM', label: 'Summaries' },
+                  { val: '100%', label: 'Encrypted' }
                 ].map((stat, i) => (
                   <div key={i}>
                     <div className="text-[19px] font-semibold tracking-tight text-[#1D1D1F]">{stat.val}</div>
@@ -296,7 +296,7 @@ export default function Landing() {
                      <TrendingUp className="w-8 h-8 text-[#0066CC]" />
                      <div>
                        <h3 className="text-[24px] font-semibold tracking-tight leading-none">Analytics</h3>
-                       <p className="text-[13px] text-[#6E6E73] mt-1">AI-powered insights</p>
+                       <p className="text-[13px] text-[#6E6E73] mt-1">Weekly task data</p>
                      </div>
                    </div>
 
@@ -320,7 +320,7 @@ export default function Landing() {
                          <div className="flex items-center gap-2 mb-4">
                           
                            <Sparkles className="w-4 h-4 text-[#0066CC]" />
-                           <span className="text-[15px] font-semibold">AI Insights</span>
+                           <span className="text-[15px] font-semibold">LLM Summary</span>
                          </div>
                          <div className="space-y-3">
                            <div className="h-4 w-full bg-[#F5F5F7] rounded-md"></div>
@@ -368,7 +368,7 @@ export default function Landing() {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-12 text-center">
             <motion.div initial={{ opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ duration: 0.5 }}>
               <div className="text-[56px] md:text-[72px] font-semibold tracking-tighter mb-2">10K+</div>
-              <div className="text-[17px] text-[#A1A1A6] font-medium tracking-wide uppercase">Tasks Managed</div>
+              <div className="text-[17px] text-[#A1A1A6] font-medium tracking-wide uppercase">Tasks Created</div>
             </motion.div>
             <motion.div initial={{ opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ duration: 0.5, delay: 0.1 }}>
               <div className="text-[56px] md:text-[72px] font-semibold tracking-tighter mb-2">99.9%</div>
@@ -386,8 +386,8 @@ export default function Landing() {
       <section id="pricing" className="py-24 md:py-32 bg-[#F5F5F7]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center max-w-3xl mx-auto mb-16 md:mb-24">
-            <h2 className="text-4xl md:text-[56px] font-semibold tracking-tight leading-tight mb-6">Simple, transparent pricing.</h2>
-            <p className="text-[19px] text-[#6E6E73]">Start for free, upgrade when you need more power.</p>
+            <h2 className="text-4xl md:text-[56px] font-semibold tracking-tight leading-tight mb-6">Pricing</h2>
+            <p className="text-[19px] text-[#6E6E73]">Available plans and usage limits.</p>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-8 max-w-4xl mx-auto">
@@ -400,13 +400,13 @@ export default function Landing() {
               className="bg-white p-10 rounded-[32px] border border-black/[0.04] shadow-sm flex flex-col"
             >
               <h3 className="text-[24px] font-semibold tracking-tight mb-2">Basic</h3>
-              <p className="text-[#6E6E73] mb-6">Perfect for individuals getting started.</p>
+              <p className="text-[#6E6E73] mb-6">For personal use.</p>
               <div className="mb-8">
                 <span className="text-[48px] font-semibold tracking-tighter">$0</span>
                 <span className="text-[#6E6E73] text-[17px]">/month</span>
               </div>
               <ul className="space-y-4 mb-10 flex-1">
-                {['Up to 3 projects', 'Basic task management', '7-day activity history', 'Community support'].map((feature, i) => (
+                {['Up to 3 projects', 'Standard task boards', '7-day activity history', 'Forum access'].map((feature, i) => (
                   <li key={i} className="flex items-center gap-3 text-[17px]">
                     <CheckSquare className="w-5 h-5 text-[#1D1D1F]" />
                     {feature}
@@ -428,13 +428,13 @@ export default function Landing() {
             >
               <div className="absolute top-0 right-0 w-32 h-32 bg-[#0066CC] blur-[80px] opacity-20 rounded-full"></div>
               <h3 className="text-[24px] font-semibold tracking-tight mb-2">Pro</h3>
-              <p className="text-[#A1A1A6] mb-6">For teams that need more power and security.</p>
+              <p className="text-[#A1A1A6] mb-6">For teams.</p>
               <div className="mb-8">
                 <span className="text-[48px] font-semibold tracking-tighter">$12</span>
                 <span className="text-[#A1A1A6] text-[17px]">/user/month</span>
               </div>
               <ul className="space-y-4 mb-10 flex-1">
-                {['Unlimited projects', 'Advanced analytics', 'Unlimited history', 'Priority 24/7 support', 'Custom workflows'].map((feature, i) => (
+                {['Unlimited projects', 'LLM summaries', 'Unlimited history', 'Email support', 'Custom task states'].map((feature, i) => (
                   <li key={i} className="flex items-center gap-3 text-[17px]">
                     <CheckSquare className="w-5 h-5 text-[#0066CC]" />
                     {feature}
@@ -454,12 +454,12 @@ export default function Landing() {
         <div className="absolute inset-0 bg-gradient-to-b from-[#F5F5F7] to-white -z-10" />
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
           <div className="bg-white/60 backdrop-blur-[20px] rounded-[32px] p-12 md:p-20 border border-white/80 shadow-[0_8px_40px_rgba(0,0,0,0.04)]">
-            <h2 className="text-4xl md:text-[56px] font-semibold tracking-tight mb-6">Ready to get organized?</h2>
+            <h2 className="text-4xl md:text-[56px] font-semibold tracking-tight mb-6">Create an account</h2>
             <p className="text-[19px] text-[#6E6E73] mb-10 max-w-xl mx-auto">
-              Join thousands of teams who have already discovered a better way to work.
+              Sign up to access the application.
             </p>
             <Link to="/signup" className="inline-flex items-center justify-center px-8 py-4 text-[17px] font-medium text-white bg-[#0066CC] hover:bg-[#005bb5] rounded-full transition-all duration-200 gap-2">
-              Start Managing Tasks
+              Sign up
               <ArrowRight className="w-5 h-5" />
             </Link>
           </div>
@@ -473,7 +473,7 @@ export default function Landing() {
             <div className="col-span-2 lg:col-span-2">
               <img src="/logo.svg" alt="TaskFlow" className="h-8 w-auto mb-6 opacity-80" />
               <p className="text-[15px] text-[#6E6E73] max-w-xs leading-relaxed">
-                A premium task management experience designed to bring clarity and focus to your team's workflow.
+                A web application for tracking tasks and projects.
               </p>
             </div>
             
