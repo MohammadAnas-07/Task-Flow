@@ -5,6 +5,7 @@ import {
   CheckSquare, Flag, Clock, Activity, RefreshCcw, Shield, 
   ChevronRight, ArrowRight, BrainCircuit, TrendingUp, BarChart3, Target, Sparkles
 } from 'lucide-react';
+import FAQSection from '../components/FAQSection';
 
 export default function Landing() {
   const [scrolled, setScrolled] = useState(false);
@@ -448,6 +449,9 @@ export default function Landing() {
           </div>
         </div>
       </section>
+
+      {/* FAQ Section */}
+      <FAQSection />
 
       {/* CTA Section */}
       <section className="py-32 relative overflow-hidden">
