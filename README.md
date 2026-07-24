@@ -1,6 +1,6 @@
 # Task Flow
 
-A full-stack team collaboration and task management app.
+A full-stack team collaboration, real-time task management, and AI-powered productivity app.
 
 ## Live Demo
 
@@ -10,6 +10,10 @@ https://task-flow-omega-cyan.vercel.app/
 
 ## Features
 
+- **Real-time Notifications (Socket.io)** - WebSockets integration emitting instant notifications for task creation, status changes, assignments, new comments, and approaching due dates with an unread badge counter bell.
+- **Real-time Collaborative Editing (Yjs CRDT)** - Conflict-free collaborative task description editing with live presence tracking ("Alice is editing..."), debounced database persistence, and offline edit resolution upon reconnect.
+- **Task Discussion & Comments** - Real-time thread comments on tasks with live activity logging.
+- **Custom Views, Advanced Filtering & Sorting** - Multi-criteria filtering (Assignee, Priority, Tag, Status, Due Date Range) and sorting (Due Date, Priority, Created Date, Custom Manual Order). Users can save filter+sort combinations as personal saved view presets.
 - **Authentication** - email/password plus Google and GitHub login, JWT stored in httpOnly cookies.
 - **Landing page** - marketing page for the product.
 - **UI** - clean layout inspired by Raycast and Linear.
@@ -46,19 +50,21 @@ https://task-flow-omega-cyan.vercel.app/
 
 ## Architecture
 
-- **Frontend**: React SPA built with Vite. State lives in Context/Hooks, routing is React Router, styling is Tailwind.
-- **Backend**: Node/Express REST API. Handles business logic, auth (JWT + OAuth), and the AI integrations.
+- **Frontend**: React SPA built with Vite. State lives in Context/Hooks (`AuthContext`, `SocketContext`), routing is React Router, styling is Tailwind CSS.
+- **Backend**: Node/Express API + Socket.io Server. Handles business logic, real-time event broadcasting, auth (JWT + OAuth), CRDT synchronization (Yjs), and AI integrations.
 - **Database**: PostgreSQL, accessed through Prisma ORM for type-safe queries and migrations.
-- **External services**: Google and GitHub for OAuth, Google Gemini for the AI features.
+- **External services**: Google and GitHub for OAuth, Google Gemini for AI features.
 
 ```mermaid
 flowchart TD
     subgraph Client
         React[React SPA]
+        SocketClient[Socket.io Client & Yjs]
     end
 
     subgraph Server
         API[Express API]
+        SocketServer[Socket.io Server & Yjs Sync]
     end
 
     subgraph Database
@@ -71,14 +77,16 @@ flowchart TD
     end
 
     React <-->|REST / JSON| API
+    SocketClient <-->|WebSockets / Real-time| SocketServer
     API <-->|Prisma ORM| DB
+    SocketServer -->|Debounced Persistence| DB
     API <-->|Auth Tokens| OAuth
     API <-->|Prompts & Data| Gemini
 ```
 
 ---
 
-## AI pipeline
+## AI Pipeline
 
 This isn't vector-database RAG. It's a simpler, contextual retrieval flow:
 
@@ -116,6 +124,7 @@ flowchart TD
 **API latency (average):**
 - JWT generation: ~45ms
 - Prisma → PostgreSQL queries: ~15-30ms
+- WebSocket latency: ~5-15ms
 - Gemini API calls: ~1.2s-2.5s
 - Client-side route transitions: under 10ms (React Router, no server round trip)
 
@@ -123,10 +132,10 @@ flowchart TD
 
 ## Roadmap
 
-### Phase 1: core and real-time (current)
-- [ ] WebSockets (Socket.io) for real-time notifications
-- [ ] Real-time collaborative editing on task descriptions and comments
-- [ ] Better filtering, sorting, and custom views on the Kanban board
+### Phase 1: core and real-time (completed)
+- [x] WebSockets (Socket.io) for real-time notifications
+- [x] Real-time collaborative editing on task descriptions and comments (Yjs CRDT)
+- [x] Better filtering, sorting, and custom views on the Kanban board (Per-user Saved Views)
 
 ### Phase 2: integrations and reporting
 - [ ] Slack/Discord integration for project updates
@@ -140,16 +149,16 @@ flowchart TD
 
 ---
 
-## Local setup
+## Local Setup
 
 ### Prerequisites
 - Node.js 18+
-- PostgreSQL (local or hosted, e.g. Railway or Neon)
+- PostgreSQL (local or hosted, e.g. Neon or Railway)
 
 ### 1. Clone the repo
 
 ```bash
-git clone <your-repo-url>
+git clone https://github.com/MohammadAnas-07/Task-Flow.git
 cd team-task-manager
 ```
 
@@ -216,10 +225,22 @@ Visit **http://localhost:5173**
 
 ---
 
-## Tech stack
+## Running Tests
+
+To run the Socket.io and real-time event test suite:
+
+```bash
+cd server
+npm test
+```
+
+---
+
+## Tech Stack
 
 **Frontend:**
 - React 18 + Vite
+- Socket.io-client & Yjs (CRDT real-time collab & presence)
 - React Router v6 (`createBrowserRouter`)
 - Tailwind CSS v3
 - Axios (with interceptors)
@@ -228,14 +249,16 @@ Visit **http://localhost:5173**
 
 **Backend:**
 - Node.js + Express.js
+- Socket.io + Yjs CRDT synchronization
 - PostgreSQL + Prisma ORM
 - JWT (httpOnly cookies) and OAuth 2.0 (Google, GitHub)
 - Google Gemini API (`@google/genai`)
+- Jest & Supertest (Unit & Integration tests)
 - bcryptjs, express-validator
 
 ---
 
-## Folder structure
+## Folder Structure
 
 ```text
 task-flow/
@@ -243,30 +266,31 @@ task-flow/
 │   ├── public/             # Static assets
 │   └── src/
 │       ├── api/            # Axios API client configurations
-│       ├── components/     # Reusable UI components
-│       ├── context/        # React context providers
+│       ├── components/     # Reusable UI components (KanbanFilterBar, TaskCard, TaskModal)
+│       ├── context/        # React context providers (AuthContext, SocketContext)
 │       ├── hooks/          # Custom React hooks
 │       ├── layouts/        # Page layouts (e.g., Dashboard layout)
 │       ├── pages/          # Individual page views
 │       ├── App.jsx         # Root component
 │       └── main.jsx        # Entry point
-├── server/                 # Backend Express application
+├── server/                 # Backend Express & Socket.io application
 │   ├── prisma/             # Prisma schema and migrations
 │   └── src/
-│       ├── controllers/    # Route handlers and AI logic
-│       ├── lib/            # Utility functions and DB connections
+│       ├── __tests__/      # Socket.io integration test suite
+│       ├── controllers/    # Route handlers, comments, saved views, and AI logic
+│       ├── lib/            # Utility functions, Prisma, Socket.io, and Yjs helpers
 │       ├── middleware/     # Express middlewares (auth)
 │       ├── routes/         # API route definitions
-│       ├── services/       # External service integrations
+│       ├── services/       # Deadline checks and external service integrations
 │       ├── validators/     # Request validation schemas
-│       └── index.js        # Entry point for the server
+│       └── index.js        # Entry point for HTTP & Socket.io server
 ├── screenshots/            # Project screenshots for documentation
 └── README.md               # Project documentation
 ```
 
 ---
 
-## API reference
+## API Reference
 
 | Method | Path | Description | Auth |
 |--------|------|-------------|------|
@@ -284,10 +308,15 @@ task-flow/
 | DELETE | `/api/projects/:id` | Delete project | ✅ Admin |
 | POST | `/api/projects/:id/members` | Add member by email | ✅ Admin |
 | DELETE | `/api/projects/:id/members/:userId` | Remove member | ✅ Admin |
-| GET | `/api/projects/:projectId/tasks` | List tasks (filterable) | ✅ Member |
+| GET | `/api/projects/:projectId/tasks` | List tasks (filterable & sortable) | ✅ Member |
 | POST | `/api/projects/:projectId/tasks` | Create task | ✅ Member |
 | PUT | `/api/projects/:projectId/tasks/:taskId` | Update task | ✅ Member/Admin |
 | DELETE | `/api/projects/:projectId/tasks/:taskId` | Delete task | ✅ Admin |
+| GET | `/api/projects/:projectId/tasks/:taskId/comments` | Get task comments | ✅ Member |
+| POST | `/api/projects/:projectId/tasks/:taskId/comments` | Add task comment | ✅ Member |
+| GET | `/api/projects/:projectId/saved-views` | Get user saved views | ✅ |
+| POST | `/api/projects/:projectId/saved-views` | Save filter+sort preset | ✅ |
+| DELETE | `/api/projects/:projectId/saved-views/:viewId` | Delete saved view | ✅ |
 | GET | `/api/dashboard` | Get user dashboard stats | ✅ |
 | GET | `/api/analytics/insights` | Get AI productivity metrics | ✅ |
 
