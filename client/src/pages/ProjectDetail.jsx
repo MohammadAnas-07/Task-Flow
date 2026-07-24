@@ -1,5 +1,5 @@
 import { useState, useEffect, useContext } from 'react';
-import { useParams, useNavigate } from 'react';
+import { useParams, useNavigate } from 'react-router-dom';
 import {
   Trash2,
   Plus,
@@ -11,6 +11,8 @@ import {
   LayoutList,
   KanbanSquare,
   Activity,
+  Settings2,
+  Download,
 } from 'lucide-react';
 import api from '../api/axios';
 import { useAuth } from '../hooks/useAuth';
@@ -22,6 +24,8 @@ import KanbanBoard from '../components/KanbanBoard';
 import ActivityFeed from '../components/ActivityFeed';
 import EmptyState from '../components/EmptyState';
 import KanbanFilterBar from '../components/KanbanFilterBar';
+import IntegrationsModal from '../components/IntegrationsModal';
+import ExportModal from '../components/ExportModal';
 import toast from 'react-hot-toast';
 import { motion } from 'framer-motion';
 import { DragDropContext } from '@hello-pangea/dnd';
@@ -59,6 +63,9 @@ export default function ProjectDetail() {
 
   const [taskModalOpen, setTaskModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState(null);
+
+  const [integrationsModalOpen, setIntegrationsModalOpen] = useState(false);
+  const [exportModalOpen, setExportModalOpen] = useState(false);
 
   const [editingProject, setEditingProject] = useState(false);
   const [editName, setEditName] = useState('');
@@ -359,26 +366,44 @@ export default function ProjectDetail() {
               </div>
             </div>
 
-            {isAdmin && (
-              <div className="flex items-center gap-3 w-full md:w-auto">
-                <button
-                  id="edit-project-btn"
-                  onClick={() => setEditingProject(true)}
-                  className="btn-secondary flex-1 md:flex-none justify-center"
-                >
-                  <Edit3 className="w-4 h-4" />
-                  Edit Settings
-                </button>
-                <button
-                  id="delete-project-btn"
-                  onClick={handleDeleteProject}
-                  className="btn-danger flex-1 md:flex-none justify-center"
-                >
-                  <Trash2 className="w-4 h-4" />
-                  Delete
-                </button>
-              </div>
-            )}
+            <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
+              <button
+                onClick={() => setExportModalOpen(true)}
+                className="btn-secondary flex-1 md:flex-none justify-center"
+              >
+                <Download className="w-4 h-4" />
+                Export
+              </button>
+
+              <button
+                onClick={() => setIntegrationsModalOpen(true)}
+                className="btn-secondary flex-1 md:flex-none justify-center"
+              >
+                <Settings2 className="w-4 h-4 text-theme-primary" />
+                Integrations
+              </button>
+
+              {isAdmin && (
+                <>
+                  <button
+                    id="edit-project-btn"
+                    onClick={() => setEditingProject(true)}
+                    className="btn-secondary flex-1 md:flex-none justify-center"
+                  >
+                    <Edit3 className="w-4 h-4" />
+                    Edit Settings
+                  </button>
+                  <button
+                    id="delete-project-btn"
+                    onClick={handleDeleteProject}
+                    className="btn-danger flex-1 md:flex-none justify-center"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    Delete
+                  </button>
+                </>
+              )}
+            </div>
           </div>
         )}
       </div>
@@ -566,6 +591,21 @@ export default function ProjectDetail() {
         projectId={id}
         members={members}
         task={editingTask}
+      />
+
+      {/* Integrations Modal */}
+      <IntegrationsModal
+        isOpen={integrationsModalOpen}
+        onClose={() => setIntegrationsModalOpen(false)}
+        projectId={id}
+      />
+
+      {/* Export Modal */}
+      <ExportModal
+        isOpen={exportModalOpen}
+        onClose={() => setExportModalOpen(false)}
+        projectId={id}
+        projectName={project?.name}
       />
     </motion.div>
   );

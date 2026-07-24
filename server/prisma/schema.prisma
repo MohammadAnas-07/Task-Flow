@@ -44,6 +44,8 @@ model User {
   activities     Activity[]      @relation("UserActivities")
   comments       Comment[]
   savedViews     SavedView[]
+  integrations   Integration[]
+  exportJobs     ExportJob[]
 }
 
 model Project {
@@ -58,10 +60,12 @@ model Project {
   owner   User   @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: Cascade)
 
   // Relations
-  members    ProjectMember[]
-  tasks      Task[]
-  activities Activity[] @relation("ProjectActivities")
-  savedViews SavedView[]
+  members      ProjectMember[]
+  tasks        Task[]
+  activities   Activity[] @relation("ProjectActivities")
+  savedViews   SavedView[]
+  integrations Integration[]
+  exportJobs   ExportJob[]
 }
 
 model ProjectMember {
@@ -77,16 +81,17 @@ model ProjectMember {
 }
 
 model Task {
-  id          String       @id @default(cuid())
-  title       String
-  description String?
-  status      TaskStatus   @default(TODO)
-  priority    TaskPriority @default(MEDIUM)
-  dueDate     DateTime?
-  tags        String[]     @default([])
-  order       Int          @default(0)
-  createdAt   DateTime     @default(now())
-  updatedAt   DateTime     @updatedAt
+  id                    String       @id @default(cuid())
+  title                 String
+  description           String?
+  status                TaskStatus   @default(TODO)
+  priority              TaskPriority @default(MEDIUM)
+  dueDate               DateTime?
+  tags                  String[]     @default([])
+  order                 Int          @default(0)
+  googleCalendarEventId String?
+  createdAt             DateTime     @default(now())
+  updatedAt             DateTime     @updatedAt
 
   // Relations
   projectId  String
@@ -99,6 +104,60 @@ model Task {
   creator    User    @relation("TaskCreator", fields: [creatorId], references: [id])
 
   comments   Comment[]
+}
+
+enum IntegrationType {
+  SLACK
+  GOOGLE_CALENDAR
+}
+
+model Integration {
+  id                    String          @id @default(cuid())
+  type                  IntegrationType
+  name                  String?
+  encryptedAccessToken  String
+  encryptedRefreshToken String?
+  webhookUrl            String?
+  channelId             String?
+  channelName           String?
+  events                String[]        @default(["TASK_CREATED", "TASK_UPDATED", "DEADLINE"])
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
+
+  projectId String?
+  project   Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+enum ExportStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum ExportFormat {
+  CSV
+  PDF
+}
+
+model ExportJob {
+  id        String       @id @default(cuid())
+  format    ExportFormat
+  status    ExportStatus @default(PENDING)
+  fileUrl   String?
+  fileName  String?
+  error     String?
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model Comment {
@@ -135,6 +194,7 @@ enum NotificationType {
   PROJECT_INVITATION
   DEADLINE
   COMMENT_ADDED
+  EXPORT_READY
   GENERAL
 }
 

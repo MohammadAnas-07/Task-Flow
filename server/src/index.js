@@ -19,6 +19,8 @@ const activityRoutes = require('./routes/activity.routes');
 const searchRoutes = require('./routes/search.routes');
 const commentRoutes = require('./routes/comment.routes');
 const savedViewRoutes = require('./routes/savedView.routes');
+const integrationRoutes = require('./routes/integration.routes');
+const exportRoutes = require('./routes/export.routes');
 
 const app = express();
 
@@ -38,6 +40,9 @@ app.use(cors({
 
 app.use(express.json());
 app.use(cookieParser());
+
+// Serve static exports folder
+app.use('/public', express.static('public'));
 
 // HTTP Server & Socket.io initialization
 const server = http.createServer(app);
@@ -63,6 +68,8 @@ app.use('/api/projects/:id/activity', activityRoutes);
 app.use('/api/projects/:projectId/tasks', taskRoutes);
 app.use('/api/projects/:projectId/tasks/:taskId/comments', commentRoutes);
 app.use('/api/projects/:projectId/saved-views', savedViewRoutes);
+app.use('/api/integrations', integrationRoutes);
+app.use('/api/exports', exportRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/ai', aiRoutes);
 app.use('/api/analytics', analyticsRoutes);
