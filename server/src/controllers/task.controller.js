@@ -1,6 +1,8 @@
 const prisma = require('../lib/prisma');
 const { notifyUser, logActivity } = require('../services/notification.service');
 const { emitToProject, emitToUser } = require('../lib/socket');
+const { sendSlackEventNotification } = require('../services/slack.service');
+const { syncTaskToGoogleCalendar, removeGoogleCalendarTaskEvent } = require('../services/googleCalendar.service');
 
 const getTasks = async (req, res) => {
   try {
@@ -81,7 +83,6 @@ const createTask = async (req, res) => {
       });
 
       if (!assigneeMembership) {
-        // Check if they're the owner
         const project = await prisma.project.findUnique({
           where: { id: projectId },
           select: { ownerId: true },
@@ -130,12 +131,6 @@ const createTask = async (req, res) => {
         type: 'TASK_ASSIGNED',
         title: 'New Task Assigned',
         message: `You were assigned: ${task.title}`,
-        emailHtml: `
-          <h3>New Task Assigned</h3>
-          <p>You have been assigned a new task: <strong>${task.title}</strong></p>
-          <p>Priority: ${task.priority}</p>
-          <p>Log in to view details.</p>
-        `
       });
 
       emitToUser(assigneeId, 'task_assigned', {
@@ -146,6 +141,19 @@ const createTask = async (req, res) => {
 
     // Broadcast real-time socket event to project room
     emitToProject(projectId, 'task_created', { task });
+
+    // Integrations & Sync: Slack notification + Google Calendar sync
+    sendSlackEventNotification({
+      projectId,
+      eventType: 'TASK_CREATED',
+      title: 'New Task Created',
+      message: `Created task "${task.title}"`,
+      task,
+    });
+
+    if (task.dueDate) {
+      syncTaskToGoogleCalendar(task, projectId, userId);
+    }
 
     res.status(201).json({ task });
   } catch (err) {
@@ -160,7 +168,6 @@ const updateTask = async (req, res) => {
     const userId = req.user.userId;
     const { title, description, priority, status, assigneeId, dueDate, tags, order } = req.body;
 
-    // Find the task
     const task = await prisma.task.findFirst({
       where: { id: taskId, projectId },
     });
@@ -169,7 +176,6 @@ const updateTask = async (req, res) => {
       return res.status(404).json({ error: 'Task not found' });
     }
 
-    // Check permissions: assignee can only update status, ADMIN can update everything
     const membership = await prisma.projectMember.findUnique({
       where: { userId_projectId: { userId, projectId } },
     });
@@ -197,7 +203,6 @@ const updateTask = async (req, res) => {
       if (tags !== undefined) updateData.tags = Array.isArray(tags) ? tags : typeof tags === 'string' ? tags.split(',').map(t => t.trim()).filter(Boolean) : [];
       if (order !== undefined) updateData.order = typeof order === 'number' ? order : task.order;
     } else {
-      // Assignee updating status or order
       if (status !== undefined) updateData.status = status;
       if (order !== undefined) updateData.order = typeof order === 'number' ? order : task.order;
     }
@@ -214,7 +219,6 @@ const updateTask = async (req, res) => {
       },
     });
 
-    // Check if assignee changed
     if (isAdmin && assigneeId !== undefined && assigneeId !== task.assigneeId && assigneeId && assigneeId !== userId) {
       const notif = await notifyUser({
         userId: assigneeId,
@@ -229,7 +233,6 @@ const updateTask = async (req, res) => {
       });
     }
 
-    // Activity log if status changed
     if (status !== undefined && status !== task.status) {
       const action = status === 'DONE' ? 'TASK_COMPLETED' : 'TASK_UPDATED';
       await logActivity({
@@ -239,7 +242,6 @@ const updateTask = async (req, res) => {
         details: `${action === 'TASK_COMPLETED' ? 'Completed' : 'Updated status of'} task "${updatedTask.title}"`
       });
 
-      // Notify assignee if someone else updated it
       if (updatedTask.assigneeId && updatedTask.assigneeId !== userId) {
         const notif = await notifyUser({
           userId: updatedTask.assigneeId,
@@ -258,6 +260,21 @@ const updateTask = async (req, res) => {
     // Broadcast socket event to project room
     emitToProject(projectId, 'task_updated', { task: updatedTask });
 
+    // Integrations & Sync: Slack notification + Google Calendar sync
+    sendSlackEventNotification({
+      projectId,
+      eventType: 'TASK_UPDATED',
+      title: 'Task Updated',
+      message: `Updated task "${updatedTask.title}"`,
+      task: updatedTask,
+    });
+
+    if (updatedTask.dueDate) {
+      syncTaskToGoogleCalendar(updatedTask, projectId, userId);
+    } else if (task.googleCalendarEventId) {
+      removeGoogleCalendarTaskEvent(task, projectId, userId);
+    }
+
     res.json({ task: updatedTask });
   } catch (err) {
     console.error('Update task error:', err);
@@ -271,6 +288,7 @@ const updateTask = async (req, res) => {
 const deleteTask = async (req, res) => {
   try {
     const { projectId, taskId } = req.params;
+    const userId = req.user.userId;
 
     const task = await prisma.task.findFirst({
       where: { id: taskId, projectId },
@@ -281,6 +299,11 @@ const deleteTask = async (req, res) => {
     }
 
     await prisma.task.delete({ where: { id: taskId } });
+
+    // Remove Google Calendar event if synced
+    if (task.googleCalendarEventId) {
+      removeGoogleCalendarTaskEvent(task, projectId, userId);
+    }
 
     // Broadcast socket deletion event
     emitToProject(projectId, 'task_deleted', { taskId });

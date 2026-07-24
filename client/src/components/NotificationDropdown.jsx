@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useContext } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Bell, CheckCircle2, Clock, Inbox, CheckSquare, Users, MessageSquare } from 'lucide-react';
+import { Bell, CheckCircle2, Clock, Inbox, CheckSquare, Users, MessageSquare, Download } from 'lucide-react';
 import api from '../api/axios';
 import { SocketContext } from '../context/SocketContext';
 
@@ -10,6 +10,7 @@ const iconMap = {
   PROJECT_INVITATION: Users,
   DEADLINE: Clock,
   COMMENT_ADDED: MessageSquare,
+  EXPORT_READY: Download,
   GENERAL: Inbox,
 };
 
@@ -59,12 +60,14 @@ export default function NotificationDropdown() {
     socket.on('task_updated', handleNewNotif);
     socket.on('comment_added', handleNewNotif);
     socket.on('due_date_approaching', handleNewNotif);
+    socket.on('export_ready', handleNewNotif);
 
     return () => {
       socket.off('task_assigned', handleNewNotif);
       socket.off('task_updated', handleNewNotif);
       socket.off('comment_added', handleNewNotif);
       socket.off('due_date_approaching', handleNewNotif);
+      socket.off('export_ready', handleNewNotif);
     };
   }, [socket]);
 
@@ -166,7 +169,7 @@ export default function NotificationDropdown() {
                               !n.isRead ? 'font-medium text-theme-text' : 'text-theme-text-secondary'
                             }`}
                           >
-                            {n.message}
+                            {n.message ? n.message.replace(/\s*\(Ref: [^)]+\)/gi, '') : ''}
                           </p>
                           <span className="text-[11px] text-gray-400 mt-1 block">
                             {new Date(n.createdAt).toLocaleDateString()}

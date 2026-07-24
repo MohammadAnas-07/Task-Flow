@@ -38,7 +38,7 @@ const checkApproachingDueDates = async () => {
         where: {
           userId: task.assigneeId,
           type: 'DEADLINE',
-          message: { contains: task.id },
+          message: { contains: `"${task.title}"` },
           createdAt: { gte: new Date(now.getTime() - 12 * 60 * 60 * 1000) },
         },
       });
@@ -48,7 +48,7 @@ const checkApproachingDueDates = async () => {
           userId: task.assigneeId,
           type: 'DEADLINE',
           title: 'Task Due Soon',
-          message: `Task "${task.title}" in project "${task.project.name}" is due soon! (Ref: ${task.id})`,
+          message: `Task "${task.title}" in project "${task.project.name}" is due soon!`,
         });
 
         // Emit real-time socket event

@@ -76,6 +76,28 @@ export const SocketProvider = ({ children }) => {
       });
     });
 
+    newSocket.on('export_ready', (data) => {
+      toast.success(
+        (t) => (
+          <div className="flex items-center gap-2">
+            <span>{data.notification?.message || 'Your export file is ready!'}</span>
+            {data.exportJob?.fileUrl && (
+              <a
+                href={`${import.meta.env.VITE_API_URL || 'http://localhost:5000'}${data.exportJob.fileUrl}`}
+                target="_blank"
+                rel="noreferrer"
+                className="px-2.5 py-1 bg-green-600 text-white text-[12px] font-bold rounded-lg hover:bg-green-700 underline"
+                onClick={() => toast.dismiss(t.id)}
+              >
+                Download
+              </a>
+            )}
+          </div>
+        ),
+        { duration: 8000 }
+      );
+    });
+
     return () => {
       newSocket.disconnect();
       socketRef.current = null;
