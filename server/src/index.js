@@ -1,7 +1,12 @@
 require('dotenv').config();
+const http = require('http');
 const express = require('express');
 const cors = require('cors');
 const cookieParser = require('cookie-parser');
+
+const { initSocket } = require('./lib/socket');
+const { registerYjsSocketHandlers } = require('./lib/yjs');
+const { checkApproachingDueDates } = require('./services/deadlineCheck.service');
 
 const authRoutes = require('./routes/auth.routes');
 const projectRoutes = require('./routes/project.routes');
@@ -12,6 +17,8 @@ const analyticsRoutes = require('./routes/analytics.routes');
 const notificationRoutes = require('./routes/notification.routes');
 const activityRoutes = require('./routes/activity.routes');
 const searchRoutes = require('./routes/search.routes');
+const commentRoutes = require('./routes/comment.routes');
+const savedViewRoutes = require('./routes/savedView.routes');
 
 const app = express();
 
@@ -32,11 +39,30 @@ app.use(cors({
 app.use(express.json());
 app.use(cookieParser());
 
+// HTTP Server & Socket.io initialization
+const server = http.createServer(app);
+const io = initSocket(server, allowedOrigins);
+
+// Attach Yjs CRDT real-time handlers when sockets connect
+io.on('connection', (socket) => {
+  registerYjsSocketHandlers(io, socket);
+});
+
+// Periodic check for upcoming task deadlines (every 10 minutes)
+setInterval(() => {
+  checkApproachingDueDates();
+}, 10 * 60 * 1000);
+
+// Run initial check on startup
+checkApproachingDueDates();
+
 // Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/projects', projectRoutes);
 app.use('/api/projects/:id/activity', activityRoutes);
 app.use('/api/projects/:projectId/tasks', taskRoutes);
+app.use('/api/projects/:projectId/tasks/:taskId/comments', commentRoutes);
+app.use('/api/projects/:projectId/saved-views', savedViewRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/ai', aiRoutes);
 app.use('/api/analytics', analyticsRoutes);
@@ -61,6 +87,8 @@ app.use((err, req, res, next) => {
 
 const PORT = process.env.PORT || 5000;
 
-app.listen(PORT, '0.0.0.0', () => {
-  console.log(`Server running on port ${PORT}`);
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`Server running with Socket.io on port ${PORT}`);
 });
+
+module.exports = { app, server };

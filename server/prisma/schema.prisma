@@ -42,6 +42,8 @@ model User {
   createdTasks   Task[]          @relation("TaskCreator")
   notifications  Notification[]  @relation("UserNotifications")
   activities     Activity[]      @relation("UserActivities")
+  comments       Comment[]
+  savedViews     SavedView[]
 }
 
 model Project {
@@ -56,9 +58,10 @@ model Project {
   owner   User   @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: Cascade)
 
   // Relations
-  members ProjectMember[]
-  tasks   Task[]
+  members    ProjectMember[]
+  tasks      Task[]
   activities Activity[] @relation("ProjectActivities")
+  savedViews SavedView[]
 }
 
 model ProjectMember {
@@ -80,6 +83,8 @@ model Task {
   status      TaskStatus   @default(TODO)
   priority    TaskPriority @default(MEDIUM)
   dueDate     DateTime?
+  tags        String[]     @default([])
+  order       Int          @default(0)
   createdAt   DateTime     @default(now())
   updatedAt   DateTime     @updatedAt
 
@@ -92,6 +97,36 @@ model Task {
 
   creatorId  String
   creator    User    @relation("TaskCreator", fields: [creatorId], references: [id])
+
+  comments   Comment[]
+}
+
+model Comment {
+  id        String   @id @default(cuid())
+  content   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  taskId String
+  task   Task   @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model SavedView {
+  id        String   @id @default(cuid())
+  name      String
+  filters   Json     // Stores filter object (assigneeId, priority, tag, status, due dates)
+  sort      Json     // Stores sort object (sortBy, sortOrder)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  projectId String?
+  project   Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 enum NotificationType {
@@ -99,6 +134,7 @@ enum NotificationType {
   TASK_UPDATED
   PROJECT_INVITATION
   DEADLINE
+  COMMENT_ADDED
   GENERAL
 }
 
@@ -121,6 +157,7 @@ enum ActivityType {
   TASK_CREATED
   TASK_UPDATED
   TASK_COMPLETED
+  COMMENT_ADDED
 }
 
 model Activity {
