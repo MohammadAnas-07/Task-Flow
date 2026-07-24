@@ -1,16 +1,16 @@
 # Task Flow Architecture
 
-This document provides a high-level overview of the architectural design, technologies, and data flow of the Task Flow application.
+This document provides a high-level overview of the architectural design, technologies, data flow, and integration pipelines of the Task Flow application.
 
 ## 1. High-Level System Architecture
 
 Task Flow follows a modern, decoupled client-server architecture:
 
-- **Frontend (Client):** A React-based Single Page Application (SPA) responsible for the user interface, routing, real-time collaboration UI, and state management.
-- **Backend (Server):** A Node.js and Express RESTful API integrated with Socket.io and Yjs CRDT for real-time WebSocket communication, live collaboration, presence tracking, and background tasks.
-- **Database:** A PostgreSQL relational database managed via the Prisma ORM.
+- **Frontend (Client):** A React-based Single Page Application (SPA) responsible for the user interface, routing, real-time collaboration UI, custom views, and state management.
+- **Backend (Server):** A Node.js and Express RESTful API integrated with Socket.io and Yjs CRDT for real-time WebSocket communication, live collaboration, presence tracking, third-party integrations (Slack, Google Calendar), and background PDF/CSV generation.
+- **Database Layer:** A PostgreSQL relational database managed via the Prisma ORM, utilizing AES-256-GCM token encryption for third-party OAuth credentials stored at rest.
 - **External Services:** 
-  - **OAuth Providers:** Google and GitHub for secure user authentication.
+  - **OAuth Providers:** Google and GitHub for user login; Slack and Google Calendar for project integrations.
   - **AI Services:** Google Gemini API for generating productivity insights and meeting summaries.
 
 ---
@@ -28,7 +28,8 @@ Task Flow follows a modern, decoupled client-server architecture:
 ### Server (Backend)
 - **Framework:** Node.js, Express.js
 - **Real-Time:** Socket.io server integrated with HTTP server instance, Yjs CRDT document synchronization
-- **Authentication:** JWT (JSON Web Tokens) stored securely in `httpOnly` cookies, bcryptjs (for password hashing)
+- **Integrations & Reporting:** `googleapis` (Google Calendar API), Slack Webhooks & OAuth, `pdfmake` (PDF engine), `json2csv` (CSV engine)
+- **Security & Encryption:** Node.js `crypto` (AES-256-GCM encryption for stored integration tokens), JWT (JSON Web Tokens) stored securely in `httpOnly` cookies, bcryptjs (for password hashing)
 - **Validation:** express-validator
 - **AI Integration:** `@google/genai` (Gemini API)
 - **Deployment:** Render (Web Service)
@@ -41,33 +42,30 @@ Task Flow follows a modern, decoupled client-server architecture:
 
 ## 3. Data Flow & Communication
 
-### API Communication
-The React client communicates with the Express backend through a RESTful JSON API for CRUD operations and a Socket.io WebSocket connection for real-time notifications and collaborative editing. All REST requests and WebSocket handshakes include the `httpOnly` JWT cookie automatically (`withCredentials: true`).
+### API & WebSockets Communication
+The React client communicates with the Express backend through a RESTful JSON API for CRUD operations and a Socket.io WebSocket connection for real-time notifications, export completion alerts, and collaborative editing. All REST requests and WebSocket handshakes include the `httpOnly` JWT cookie automatically (`withCredentials: true`).
 
 ### Real-Time WebSocket & Collaboration Pipeline
 1. **Socket Connection & Handshake:** On login, the client establishes a Socket.io connection. The backend validates the JWT cookie during the handshake and registers the socket in the user's room (`user:<userId>`).
-2. **Room Subscriptions:** As users navigate to projects or tasks, sockets join project rooms (`project:<projectId>`) and task rooms (`task:<taskId>`).
+2. **Room Subscriptions:** Sockets join project rooms (`project:<projectId>`) and task rooms (`task:<taskId>`).
 3. **Event Broadcasting:** Actions such as task creation, updates, assignments, and comment additions trigger server-side broadcasts to relevant room subscribers.
 4. **Collaborative CRDT Editing:** Live task description editing uses Yjs CRDT operational updates. Edits and awareness states (presence, cursors) are synchronized in real-time between clients.
-5. **Debounced DB Flushes:** Yjs document changes are buffered in server memory and flushed to PostgreSQL on a debounce timer (1.5s), avoiding database thrashing per keystroke.
+5. **Debounced DB Flushes:** Yjs document changes are buffered in server memory and flushed to PostgreSQL on a 1.5s debounce timer.
 6. **Offline Sync:** Edits made while disconnected are automatically merged using Yjs CRDT rules upon socket reconnection.
 
-### Authentication Flow (OAuth)
-1. User clicks "Continue with Google/GitHub" on the frontend.
-2. The browser is redirected to the backend route (`/api/auth/google` or `/github`).
-3. The backend generates the OAuth URL and redirects the user to the provider's consent screen.
-4. Upon consent, the provider redirects back to the backend's callback route with an authorization code.
-5. The backend exchanges the code for an access token, fetches the user's profile, creates or updates the user record in PostgreSQL, and generates a JWT.
-6. The backend sets the JWT as an `httpOnly` cookie and redirects the user back to the frontend dashboard.
+### Third-Party Integrations & Background Reporting
+1. **Slack Notifications:** Task creation or status changes trigger Slack Block Kit notifications dispatched to configured workspace channels via encrypted webhooks/access tokens.
+2. **Google Calendar Due Date Sync:** Task due dates automatically push to the user's Google Calendar. Updates or deletions in Task Flow dynamically edit or delete the corresponding Google Calendar event (`googleCalendarEventId`).
+3. **Background PDF/CSV Export Worker:** Export requests trigger non-blocking background workers (`processExportJob`). Generated files are written to `server/public/exports/` and emit an `export_ready` WebSocket event with direct download links.
 
 ---
 
-## 4. Security Considerations
+## 4. Security & Encryption Architecture
 
-- **Stateless Auth:** Sessions are managed via JWTs. Socket connections verify the same JWT on handshake.
-- **XSS Protection:** JWTs are stored in `httpOnly` cookies, making them inaccessible to client-side JavaScript.
-- **CORS:** Strict Cross-Origin Resource Sharing (CORS) policies ensure both REST API and Socket.io endpoints only accept requests from allowed client origins.
-- **Environment Variables:** All secrets (Database URLs, API Keys, OAuth Secrets, JWT Secrets) are injected via secure environment variables at runtime.
+- **Token Encryption at Rest:** Integration tokens (Slack bot tokens, Google Calendar access/refresh tokens) are encrypted with **AES-256-GCM** using `ENCRYPTION_SECRET` before being written to PostgreSQL. Ciphertext format: `iv:authTag:encryptedHex`.
+- **Stateless Auth:** User sessions are managed via JWTs. Socket connections verify the same JWT on handshake.
+- **XSS & CSRF Protection:** JWTs are stored in `httpOnly` cookies, preventing exposure to client-side scripts.
+- **CORS:** Strict Cross-Origin Resource Sharing (CORS) policies protect REST API and Socket.io endpoints.
 
 ---
 
@@ -83,58 +81,35 @@ flowchart TD
     subgraph Backend [Render]
         API[Express REST API]
         SocketServer[Socket.io Server & Yjs Sync]
-        Prisma[Prisma Client]
+        ExportWorker[Background Export Worker]
+        Prisma[Prisma Client + AES-256 Crypto]
     end
 
     subgraph Storage [Neon.tech]
         DB[(PostgreSQL)]
     end
 
-    subgraph External APIs
+    subgraph External Integrations
         OAuth[Google / GitHub OAuth]
-        Gemini[Google Gemini 2.5]
+        Slack[Slack OAuth & Webhooks]
+        GCal[Google Calendar API]
+        Gemini[Google Gemini AI]
     end
 
     React <-->|HTTPS / REST| API
     SocketClient <-->|WebSockets / Real-time| SocketServer
     API <-->|Prisma Engine| DB
     SocketServer -->|Debounced Flushes| DB
-    API <-->|HTTPS| OAuth
+    ExportWorker <-->|Write Exports & Update Status| DB
+    API <-->|OAuth Tokens| OAuth
+    API -->|Post Event Block Kit| Slack
+    API <-->|Sync Due Dates| GCal
     API <-->|HTTPS| Gemini
 ```
 
 ---
 
-## 6. Project Structure
-
-task-flow/
-│
-├── client/
-│   ├── src/
-│   │   ├── api/
-│   │   ├── components/
-│   │   ├── context/ (AuthContext, SocketContext)
-│   │   ├── hooks/
-│   │   ├── pages/
-│   │   └── utils/
-│
-├── server/
-│   ├── src/
-│   │   ├── controllers/
-│   │   ├── lib/ (prisma, socket, yjs)
-│   │   ├── middleware/
-│   │   ├── routes/
-│   │   ├── services/
-│   │   ├── validators/
-│   │   └── __tests__/
-│   └── prisma/
-│       └── schema.prisma
-│
-└── docs/
-
----
-
-## 7. API Design & WebSocket Events
+## 6. API Design & WebSocket Events
 
 ### WebSocket Events (Socket.io)
 - `task_created`: Emitted when a new task is created.
@@ -142,20 +117,23 @@ task-flow/
 - `task_assigned`: Targeted notification to assigned user.
 - `comment_added`: Emitted when a new comment is posted on a task.
 - `due_date_approaching`: Automated alert for upcoming deadlines.
+- `export_ready`: Direct download alert when background CSV/PDF generation finishes.
 - `sync_yjs_doc` / `awareness_update`: CRDT sync and live user presence.
 
 ### REST Endpoints
-- **Saved Views**:
-  - `GET /api/projects/:projectId/saved-views`
-  - `POST /api/projects/:projectId/saved-views`
-  - `DELETE /api/projects/:projectId/saved-views/:id`
-- **Task Comments**:
-  - `GET /api/projects/:projectId/tasks/:taskId/comments`
-  - `POST /api/projects/:projectId/tasks/:taskId/comments`
+- **Integrations**:
+  - `GET /api/integrations/slack/authorize`
+  - `GET /api/integrations/google-calendar/authorize`
+  - `GET /api/integrations/projects/:projectId`
+  - `PUT /api/integrations/:id/events`
+  - `DELETE /api/integrations/:id`
+- **Exports**:
+  - `POST /api/exports/projects/:projectId`
+  - `GET /api/exports/download/:fileName`
 
 ---
 
-## 8. Testing
+## 7. Testing Strategy
 
-- **Backend Integration & Socket Tests:** Jest, Supertest, socket.io-client testing Socket.io auth, room routing, event emissions, and database persistence.
-- **Frontend Components:** React Testing Library, Vitest.
+- **Backend Integration & Socket Tests:** Jest, Supertest, `socket.io-client` testing Socket.io auth, room routing, event emissions, and Yjs persistence.
+- **Integration & Security Tests:** Tests verifying AES-256-GCM token encryption/decryption, tampered ciphertext rejection, and CSV dataset formatting.

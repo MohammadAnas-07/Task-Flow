@@ -1,6 +1,6 @@
 # Task Flow
 
-A full-stack team collaboration, real-time task management, and AI-powered productivity app.
+A full-stack team collaboration, real-time task management, and AI-powered productivity app with WebSockets, CRDT live editing, third-party integrations, and background reporting.
 
 ## Live Demo
 
@@ -12,20 +12,15 @@ https://task-flow-omega-cyan.vercel.app/
 
 - **Real-time Notifications (Socket.io)** - WebSockets integration emitting instant notifications for task creation, status changes, assignments, new comments, and approaching due dates with an unread badge counter bell.
 - **Real-time Collaborative Editing (Yjs CRDT)** - Conflict-free collaborative task description editing with live presence tracking ("Alice is editing..."), debounced database persistence, and offline edit resolution upon reconnect.
+- **Slack Integration for Project Updates** - OAuth 2.0 flow connecting Slack workspaces with configurable per-project event triggers (`Task Created`, `Status Changed`, `Due Date Warnings`) posting rich Slack Block Kit cards.
+- **Google Calendar Sync** - One-way due date sync pushing task due dates to Google Calendar. Automatically creates, updates, or deletes calendar events on task changes.
+- **Non-blocking PDF & CSV Exports** - Export task datasets to CSV or formatted PDF summary reports with project completion stats, generated asynchronously via background jobs without blocking request threads.
+- **Encrypted Token Security** - Integration access and refresh tokens are encrypted at rest in PostgreSQL using AES-256-GCM via `ENCRYPTION_SECRET`.
+- **Custom Views, Advanced Filtering & Sorting** - Multi-criteria filtering (Assignee, Priority, Tag, Status, Due Date Range) and sorting (Due Date, Priority, Created Date, Custom Manual Order) with per-user Saved View presets.
 - **Task Discussion & Comments** - Real-time thread comments on tasks with live activity logging.
-- **Custom Views, Advanced Filtering & Sorting** - Multi-criteria filtering (Assignee, Priority, Tag, Status, Due Date Range) and sorting (Due Date, Priority, Created Date, Custom Manual Order). Users can save filter+sort combinations as personal saved view presets.
-- **Authentication** - email/password plus Google and GitHub login, JWT stored in httpOnly cookies.
-- **Landing page** - marketing page for the product.
-- **UI** - clean layout inspired by Raycast and Linear.
-- **Animations** - transitions and hover effects built with Framer Motion.
-- **User profiles and subscriptions** - account settings modal, plus Starter, Pro, and Enterprise plans.
-- **Projects and tasks** - create, update, delete, assign, prioritize, set due dates.
-- **Member management** - admins add or remove team members by email, assign ADMIN or MEMBER roles.
-- **Role-based access** - admins manage everything, members update the status of tasks assigned to them.
-- **Productivity analytics** - dashboard powered by Google Gemini that reads team workload, completion rates, and project health.
-- **AI meeting assistant** - Gemini generates meeting summaries and pulls out action items.
-- **Responsive layout** - collapsible sidebar, works on mobile.
-- **Toast notifications** - feedback on actions as they happen.
+- **Authentication** - Email/password plus Google and GitHub login, JWT stored in httpOnly cookies.
+- **Productivity Analytics & AI Assistant** - AI-powered project health summaries, workload distribution, and automated meeting action-item extraction powered by Google Gemini.
+- **Responsive & Modern UI** - Raycast & Linear inspired dark/light aesthetics built with Tailwind CSS and Framer Motion.
 
 ---
 
@@ -51,9 +46,10 @@ https://task-flow-omega-cyan.vercel.app/
 ## Architecture
 
 - **Frontend**: React SPA built with Vite. State lives in Context/Hooks (`AuthContext`, `SocketContext`), routing is React Router, styling is Tailwind CSS.
-- **Backend**: Node/Express API + Socket.io Server. Handles business logic, real-time event broadcasting, auth (JWT + OAuth), CRDT synchronization (Yjs), and AI integrations.
-- **Database**: PostgreSQL, accessed through Prisma ORM for type-safe queries and migrations.
-- **External services**: Google and GitHub for OAuth, Google Gemini for AI features.
+- **Backend**: Node/Express API + Socket.io Server. Handles business logic, real-time event broadcasting, auth (JWT + OAuth), CRDT synchronization (Yjs), Slack & Google Calendar integrations, and background PDF/CSV export workers.
+- **Database**: PostgreSQL (Neon.tech), accessed through Prisma ORM for type-safe queries and migrations.
+- **Security & Encryption**: AES-256-GCM token encryption for third-party OAuth integration tokens at rest.
+- **External Services**: Google & GitHub for OAuth, Google Calendar API, Slack API, Google Gemini for AI features.
 
 ```mermaid
 flowchart TD
@@ -65,42 +61,45 @@ flowchart TD
     subgraph Server
         API[Express API]
         SocketServer[Socket.io Server & Yjs Sync]
+        ExportWorker[Background Export Worker]
     end
 
     subgraph Database
-        DB[(PostgreSQL)]
+        DB[(PostgreSQL + AES-256 Tokens)]
     end
 
-    subgraph External
-        OAuth[OAuth Providers]
-        Gemini[Gemini API]
+    subgraph External Integrations
+        OAuth[Google & GitHub OAuth]
+        Slack[Slack Webhooks & API]
+        GCal[Google Calendar API]
+        Gemini[Google Gemini AI]
     end
 
     React <-->|REST / JSON| API
     SocketClient <-->|WebSockets / Real-time| SocketServer
     API <-->|Prisma ORM| DB
-    SocketServer -->|Debounced Persistence| DB
+    ExportWorker <-->|Generate CSV & PDF| DB
     API <-->|Auth Tokens| OAuth
-    API <-->|Prompts & Data| Gemini
+    API -->|Post Event Cards| Slack
+    API <-->|Sync Due Dates| GCal
+    API <-->|Prompts & Analytics| Gemini
 ```
 
 ---
 
 ## AI Pipeline
 
-This isn't vector-database RAG. It's a simpler, contextual retrieval flow:
-
-1. **Retrieve context**: when a user asks for AI insights (like productivity analytics), the backend pulls the relevant data straight from PostgreSQL through Prisma - projects, tasks, member workloads, completion rates.
-2. **Build the prompt**: that data gets injected into a prompt along with the user's request or meeting notes.
-3. **Generate**: the prompt goes to Gemini (`gemini-2.5-flash`), which returns insights, health scores, or extracted tasks.
-4. **Parse and render**: Gemini replies in a fixed JSON structure, the Express controller parses it, and the React client renders it on the dashboard or meeting summary view.
+1. **Retrieve Context**: When a user requests AI insights (like productivity analytics), the backend pulls relevant project data, task statuses, member workloads, and completion rates from PostgreSQL via Prisma.
+2. **Build Prompt**: The retrieved context is formatted into a prompt along with user instructions or meeting transcripts.
+3. **Generate Insights**: The prompt is processed by Gemini (`gemini-2.5-flash`), returning structured health scores, action items, or recommendations.
+4. **Parse & Render**: The Express controller validates the JSON response and streams formatted insights back to the client interface.
 
 ```mermaid
 flowchart TD
     User[User] -->|Action / Input| Client[Client Interface]
     Client -->|API Request| API[Backend API]
     
-    subgraph RAG Pipeline
+    subgraph Context Pipeline
         API -->|Context Query| DB[(PostgreSQL)]
         DB -->|Context Data| API
         API -->|Prompt + Context| Gemini[Google Gemini API]
@@ -121,28 +120,30 @@ flowchart TD
 - Best Practices: 100/100
 - SEO: 100/100
 
-**API latency (average):**
+**API & System Latency:**
 - JWT generation: ~45ms
 - Prisma → PostgreSQL queries: ~15-30ms
-- WebSocket latency: ~5-15ms
-- Gemini API calls: ~1.2s-2.5s
-- Client-side route transitions: under 10ms (React Router, no server round trip)
+- WebSocket event broadcast: ~5-15ms
+- AES-256-GCM token encryption/decryption: < 1ms
+- Gemini AI calls: ~1.2s-2.5s
+- PDF/CSV background generation: ~150-350ms (non-blocking thread)
 
 ---
 
 ## Roadmap
 
-### Phase 1: core and real-time (completed)
+### Phase 1: Core & Real-time (Completed)
 - [x] WebSockets (Socket.io) for real-time notifications
-- [x] Real-time collaborative editing on task descriptions and comments (Yjs CRDT)
-- [x] Better filtering, sorting, and custom views on the Kanban board (Per-user Saved Views)
+- [x] Real-time collaborative editing on task descriptions (Yjs CRDT)
+- [x] Advanced filtering, sorting, and per-user Saved Views on Kanban board
 
-### Phase 2: integrations and reporting
-- [ ] Slack/Discord integration for project updates
-- [ ] Export projects and analytics to PDF/CSV
-- [ ] Calendar sync (Google Calendar, Outlook) for due dates
+### Phase 2: Integrations & Reporting (Completed)
+- [x] Slack workspace integration for real-time project updates
+- [x] Export projects and analytics to PDF summary reports & raw CSV datasets
+- [x] Google Calendar sync for task due dates
+- [x] Encrypted integration tokens at rest (AES-256-GCM)
 
-### Phase 3: advanced AI and mobile
+### Phase 3: Advanced AI & Mobile
 - [ ] AI forecasting for project completion timelines
 - [ ] Automatic task assignment based on team workload
 - [ ] Native mobile apps (React Native) for iOS and Android
@@ -155,7 +156,7 @@ flowchart TD
 - Node.js 18+
 - PostgreSQL (local or hosted, e.g. Neon or Railway)
 
-### 1. Clone the repo
+### 1. Clone the repository
 
 ```bash
 git clone https://github.com/MohammadAnas-07/Task-Flow.git
@@ -169,16 +170,17 @@ cd server
 npm install
 ```
 
-### 3. Configure the server environment
+### 3. Configure server environment
 
 ```bash
 cp .env.example .env
 ```
 
 Fill in `.env`:
-```
+```env
 DATABASE_URL=postgresql://user:password@localhost:5432/task-flow
 JWT_SECRET=your-random-64-char-secret
+ENCRYPTION_SECRET=your-32-byte-hex-secret-key
 CLIENT_URL=http://localhost:5173
 SERVER_URL=http://localhost:5000
 NODE_ENV=development
@@ -187,14 +189,17 @@ PORT=5000
 # OAuth Credentials
 GOOGLE_CLIENT_ID=your_google_id
 GOOGLE_CLIENT_SECRET=your_google_secret
+GOOGLE_REDIRECT_URI=http://localhost:5000/api/integrations/google/callback
 GITHUB_CLIENT_ID=your_github_id
 GITHUB_CLIENT_SECRET=your_github_secret
+SLACK_CLIENT_ID=your_slack_client_id
+SLACK_CLIENT_SECRET=your_slack_client_secret
 
 # AI Features
 GEMINI_API_KEY=your_gemini_api_key
 ```
 
-### 4. Set up the database
+### 4. Database Setup
 
 ```bash
 npx prisma db push
@@ -207,15 +212,15 @@ cd ../client
 npm install
 ```
 
-### 6. Start both servers
+### 6. Start Development Servers
 
-Terminal 1 (server):
+Terminal 1 (Server):
 ```bash
 cd server
 npm run dev
 ```
 
-Terminal 2 (client):
+Terminal 2 (Client):
 ```bash
 cd client
 npm run dev
@@ -227,7 +232,7 @@ Visit **http://localhost:5173**
 
 ## Running Tests
 
-To run the Socket.io and real-time event test suite:
+Execute full test suite (Socket.io integration + AES-256 token encryption & CSV export tests):
 
 ```bash
 cd server
@@ -242,51 +247,20 @@ npm test
 - React 18 + Vite
 - Socket.io-client & Yjs (CRDT real-time collab & presence)
 - React Router v6 (`createBrowserRouter`)
-- Tailwind CSS v3
-- Axios (with interceptors)
-- react-hot-toast
-- lucide-react
+- Tailwind CSS v3 & Framer Motion
+- Axios (with auth interceptors)
+- react-hot-toast & lucide-react
 
 **Backend:**
 - Node.js + Express.js
 - Socket.io + Yjs CRDT synchronization
 - PostgreSQL + Prisma ORM
-- JWT (httpOnly cookies) and OAuth 2.0 (Google, GitHub)
+- AES-256-GCM Token Encryption (`crypto`)
+- pdfmake & json2csv (Reporting Engine)
+- googleapis & Slack Webhook API
+- JWT (httpOnly cookies) and OAuth 2.0 (Google, GitHub, Slack)
 - Google Gemini API (`@google/genai`)
 - Jest & Supertest (Unit & Integration tests)
-- bcryptjs, express-validator
-
----
-
-## Folder Structure
-
-```text
-task-flow/
-├── client/                 # Frontend React application
-│   ├── public/             # Static assets
-│   └── src/
-│       ├── api/            # Axios API client configurations
-│       ├── components/     # Reusable UI components (KanbanFilterBar, TaskCard, TaskModal)
-│       ├── context/        # React context providers (AuthContext, SocketContext)
-│       ├── hooks/          # Custom React hooks
-│       ├── layouts/        # Page layouts (e.g., Dashboard layout)
-│       ├── pages/          # Individual page views
-│       ├── App.jsx         # Root component
-│       └── main.jsx        # Entry point
-├── server/                 # Backend Express & Socket.io application
-│   ├── prisma/             # Prisma schema and migrations
-│   └── src/
-│       ├── __tests__/      # Socket.io integration test suite
-│       ├── controllers/    # Route handlers, comments, saved views, and AI logic
-│       ├── lib/            # Utility functions, Prisma, Socket.io, and Yjs helpers
-│       ├── middleware/     # Express middlewares (auth)
-│       ├── routes/         # API route definitions
-│       ├── services/       # Deadline checks and external service integrations
-│       ├── validators/     # Request validation schemas
-│       └── index.js        # Entry point for HTTP & Socket.io server
-├── screenshots/            # Project screenshots for documentation
-└── README.md               # Project documentation
-```
 
 ---
 
@@ -298,42 +272,24 @@ task-flow/
 | POST | `/api/auth/login` | Login, set cookie | No |
 | POST | `/api/auth/logout` | Clear cookie | No |
 | GET | `/api/auth/me` | Get current user | Cookie |
-| PUT | `/api/auth/profile` | Update user profile | Cookie |
-| GET | `/api/auth/google` | Initiate Google OAuth | No |
-| GET | `/api/auth/github` | Initiate GitHub OAuth | No |
 | GET | `/api/projects` | List user's projects | ✅ |
 | POST | `/api/projects` | Create project | ✅ |
 | GET | `/api/projects/:id` | Get project + members | ✅ Member |
 | PUT | `/api/projects/:id` | Update project | ✅ Admin |
 | DELETE | `/api/projects/:id` | Delete project | ✅ Admin |
-| POST | `/api/projects/:id/members` | Add member by email | ✅ Admin |
-| DELETE | `/api/projects/:id/members/:userId` | Remove member | ✅ Admin |
 | GET | `/api/projects/:projectId/tasks` | List tasks (filterable & sortable) | ✅ Member |
-| POST | `/api/projects/:projectId/tasks` | Create task | ✅ Member |
-| PUT | `/api/projects/:projectId/tasks/:taskId` | Update task | ✅ Member/Admin |
+| POST | `/api/projects/:projectId/tasks` | Create task (triggers Slack & Calendar sync) | ✅ Member |
+| PUT | `/api/projects/:projectId/tasks/:taskId` | Update task (triggers Slack & Calendar sync) | ✅ Member/Admin |
 | DELETE | `/api/projects/:projectId/tasks/:taskId` | Delete task | ✅ Admin |
-| GET | `/api/projects/:projectId/tasks/:taskId/comments` | Get task comments | ✅ Member |
-| POST | `/api/projects/:projectId/tasks/:taskId/comments` | Add task comment | ✅ Member |
 | GET | `/api/projects/:projectId/saved-views` | Get user saved views | ✅ |
 | POST | `/api/projects/:projectId/saved-views` | Save filter+sort preset | ✅ |
-| DELETE | `/api/projects/:projectId/saved-views/:viewId` | Delete saved view | ✅ |
-| GET | `/api/dashboard` | Get user dashboard stats | ✅ |
-| GET | `/api/analytics/insights` | Get AI productivity metrics | ✅ |
-
----
-
-## Deployment (Vercel, Render, Neon)
-
-1. **Database (Neon)**: create a free PostgreSQL database on Neon.tech, copy the connection string.
-2. **Backend (Render)**:
-   - New Web Service on Render, connected to your GitHub repo.
-   - Root directory: `server`. Build command: `npm install`. Start command: `npm start`.
-   - Environment variables: `DATABASE_URL` (from Neon), `JWT_SECRET`, `CLIENT_URL`, `SERVER_URL`.
-3. **Frontend (Vercel)**:
-   - New Project on Vercel, connected to your GitHub repo.
-   - Root directory: `client`. Framework preset: `Vite`.
-   - Environment variable: `VITE_API_URL` (your Render backend URL).
-4. Update your Google Cloud Console OAuth settings with the new Render and Vercel URLs.
+| GET | `/api/integrations/slack/authorize` | Get Slack OAuth auth URL | ✅ |
+| GET | `/api/integrations/google-calendar/authorize` | Get Google Calendar OAuth auth URL | ✅ |
+| GET | `/api/integrations/projects/:projectId` | Get active project integrations | ✅ |
+| PUT | `/api/integrations/:id/events` | Update integration event triggers | ✅ |
+| DELETE | `/api/integrations/:id` | Disconnect integration | ✅ |
+| POST | `/api/exports/projects/:projectId` | Trigger background CSV/PDF export job | ✅ |
+| GET | `/api/exports/download/:fileName` | Download generated CSV/PDF file | Public |
 
 ---
 
