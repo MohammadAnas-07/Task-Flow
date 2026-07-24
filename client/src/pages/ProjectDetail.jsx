@@ -1,21 +1,16 @@
-import { useState, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useState, useEffect, useContext } from 'react';
+import { useParams, useNavigate } from 'react';
 import {
-  Settings,
   Trash2,
   Plus,
-  Filter,
   Users,
   CheckSquare,
   AlertCircle,
   FolderOpen,
-  ChevronDown,
   Edit3,
   LayoutList,
   KanbanSquare,
   Activity,
-  Search,
-  Flag
 } from 'lucide-react';
 import api from '../api/axios';
 import { useAuth } from '../hooks/useAuth';
@@ -26,28 +21,17 @@ import LoadingSpinner from '../components/LoadingSpinner';
 import KanbanBoard from '../components/KanbanBoard';
 import ActivityFeed from '../components/ActivityFeed';
 import EmptyState from '../components/EmptyState';
+import KanbanFilterBar from '../components/KanbanFilterBar';
 import toast from 'react-hot-toast';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion } from 'framer-motion';
 import { DragDropContext } from '@hello-pangea/dnd';
-
-const STATUS_FILTERS = [
-  { value: '', label: 'All Tasks' },
-  { value: 'TODO', label: 'To Do' },
-  { value: 'IN_PROGRESS', label: 'In Progress' },
-  { value: 'DONE', label: 'Done' },
-];
-
-const PRIORITY_FILTERS = [
-  { value: '', label: 'All Priorities' },
-  { value: 'LOW', label: 'Low' },
-  { value: 'MEDIUM', label: 'Medium' },
-  { value: 'HIGH', label: 'High' },
-];
+import { SocketContext } from '../context/SocketContext';
 
 export default function ProjectDetail() {
   const { id } = useParams();
   const { user } = useAuth();
   const navigate = useNavigate();
+  const { socket, joinProject, leaveProject } = useContext(SocketContext);
 
   const [project, setProject] = useState(null);
   const [tasks, setTasks] = useState([]);
@@ -55,11 +39,23 @@ export default function ProjectDetail() {
   const [tasksLoading, setTasksLoading] = useState(false);
   const [error, setError] = useState(null);
 
-  const [statusFilter, setStatusFilter] = useState('');
-  const [priorityFilter, setPriorityFilter] = useState('');
-  const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState('tasks');
-  const [viewMode, setViewMode] = useState('list'); // 'list' | 'board'
+  const [viewMode, setViewMode] = useState('board'); // 'board' | 'list'
+
+  // Advanced Filters & Sort State
+  const [filters, setFilters] = useState({
+    assigneeId: '',
+    priority: '',
+    tag: '',
+    status: '',
+    dueDateStart: '',
+    dueDateEnd: '',
+  });
+
+  const [sort, setSort] = useState({
+    sortBy: 'updatedAt',
+    sortOrder: 'desc',
+  });
 
   const [taskModalOpen, setTaskModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState(null);
@@ -75,6 +71,50 @@ export default function ProjectDetail() {
   const isAdmin =
     project?.ownerId === user?.id ||
     currentMembership?.role === 'ADMIN';
+
+  // Join Socket Project Room on mount
+  useEffect(() => {
+    if (id) {
+      joinProject(id);
+    }
+    return () => {
+      if (id) leaveProject(id);
+    };
+  }, [id]);
+
+  // Real-time socket event listeners for project tasks
+  useEffect(() => {
+    if (!socket || !id) return;
+
+    const handleTaskCreated = ({ task }) => {
+      if (task.projectId === id) {
+        setTasks((prev) => {
+          if (prev.some((t) => t.id === task.id)) return prev;
+          return [task, ...prev];
+        });
+      }
+    };
+
+    const handleTaskUpdated = ({ task }) => {
+      if (task.projectId === id) {
+        setTasks((prev) => prev.map((t) => (t.id === task.id ? task : t)));
+      }
+    };
+
+    const handleTaskDeleted = ({ taskId }) => {
+      setTasks((prev) => prev.filter((t) => t.id !== taskId));
+    };
+
+    socket.on('task_created', handleTaskCreated);
+    socket.on('task_updated', handleTaskUpdated);
+    socket.on('task_deleted', handleTaskDeleted);
+
+    return () => {
+      socket.off('task_created', handleTaskCreated);
+      socket.off('task_updated', handleTaskUpdated);
+      socket.off('task_deleted', handleTaskDeleted);
+    };
+  }, [socket, id]);
 
   useEffect(() => {
     const fetchProject = async () => {
@@ -92,29 +132,47 @@ export default function ProjectDetail() {
     fetchProject();
   }, [id]);
 
-  useEffect(() => {
+  const fetchTasks = async () => {
     if (!project) return;
-    const fetchTasks = async () => {
-      setTasksLoading(true);
-      try {
-        const params = new URLSearchParams();
-        if (statusFilter && viewMode === 'list') {
-          // Only apply status filter in list view, board view needs all tasks to show columns
-          params.append('status', statusFilter);
-        }
-        if (priorityFilter) {
-          params.append('priority', priorityFilter);
-        }
-        const { data } = await api.get(`/api/projects/${id}/tasks?${params}`);
-        setTasks(data.tasks);
-      } catch (err) {
-        toast.error('Failed to load tasks');
-      } finally {
-        setTasksLoading(false);
-      }
-    };
+    setTasksLoading(true);
+    try {
+      const params = new URLSearchParams();
+      if (filters.assigneeId) params.append('assigneeId', filters.assigneeId);
+      if (filters.priority) params.append('priority', filters.priority);
+      if (filters.tag) params.append('tag', filters.tag);
+      if (filters.status) params.append('status', filters.status);
+      if (filters.dueDateStart) params.append('dueDateStart', filters.dueDateStart);
+      if (filters.dueDateEnd) params.append('dueDateEnd', filters.dueDateEnd);
+      if (sort.sortBy) params.append('sortBy', sort.sortBy);
+      if (sort.sortOrder) params.append('sortOrder', sort.sortOrder);
+
+      const { data } = await api.get(`/api/projects/${id}/tasks?${params}`);
+      setTasks(data.tasks);
+    } catch (err) {
+      toast.error('Failed to load tasks');
+    } finally {
+      setTasksLoading(false);
+    }
+  };
+
+  useEffect(() => {
     fetchTasks();
-  }, [id, project, statusFilter, viewMode]);
+  }, [id, project, filters, sort]);
+
+  const handleResetFilters = () => {
+    setFilters({
+      assigneeId: '',
+      priority: '',
+      tag: '',
+      status: '',
+      dueDateStart: '',
+      dueDateEnd: '',
+    });
+    setSort({
+      sortBy: 'updatedAt',
+      sortOrder: 'desc',
+    });
+  };
 
   const handleTaskSuccess = (task, mode) => {
     if (mode === 'create') {
@@ -147,12 +205,10 @@ export default function ProjectDetail() {
     if (destination.droppableId === source.droppableId && destination.index === source.index) return;
 
     const newStatus = destination.droppableId;
-    const taskToMove = tasks.find(t => t.id === draggableId);
-    
-    if (!taskToMove) return;
-    if (taskToMove.status === newStatus) return;
+    const taskToMove = tasks.find((t) => t.id === draggableId);
 
-    // Permissions check: Assignee can move their own task, Admin can move any task
+    if (!taskToMove) return;
+
     const isAssignee = taskToMove.assigneeId === user?.id;
     if (!isAdmin && !isAssignee) {
       toast.error("You don't have permission to move this task.");
@@ -161,22 +217,22 @@ export default function ProjectDetail() {
 
     // Optimistic update
     const previousTasks = [...tasks];
-    setTasks(prev => prev.map(t => t.id === draggableId ? { ...t, status: newStatus } : t));
+    setTasks((prev) =>
+      prev.map((t) =>
+        t.id === draggableId ? { ...t, status: newStatus, order: destination.index } : t
+      )
+    );
 
     try {
-      await api.put(`/api/projects/${id}/tasks/${draggableId}`, { status: newStatus });
+      await api.put(`/api/projects/${id}/tasks/${draggableId}`, {
+        status: newStatus,
+        order: destination.index,
+      });
     } catch (err) {
-      // Revert on failure
       setTasks(previousTasks);
       toast.error(err.response?.data?.error || 'Failed to update task status');
     }
   };
-
-  const filteredTasks = tasks.filter(t => 
-    !searchQuery || 
-    t.title.toLowerCase().includes(searchQuery.toLowerCase()) || 
-    (t.description && t.description.toLowerCase().includes(searchQuery.toLowerCase()))
-  );
 
   const handleSaveProject = async (e) => {
     e.preventDefault();
@@ -225,7 +281,7 @@ export default function ProjectDetail() {
   }
 
   return (
-    <motion.div 
+    <motion.div
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.4 }}
@@ -282,9 +338,13 @@ export default function ProjectDetail() {
                 <FolderOpen className="w-7 h-7 text-theme-primary" />
               </div>
               <div>
-                <h1 className="text-[28px] font-semibold text-theme-text tracking-tight leading-tight">{project.name}</h1>
+                <h1 className="text-[28px] font-semibold text-theme-text tracking-tight leading-tight">
+                  {project.name}
+                </h1>
                 {project.description && (
-                  <p className="text-[14px] text-theme-text-secondary mt-1 tracking-[-0.224px]">{project.description}</p>
+                  <p className="text-[14px] text-theme-text-secondary mt-1 tracking-[-0.224px]">
+                    {project.description}
+                  </p>
                 )}
                 <div className="flex items-center gap-5 mt-3 text-[14px] font-medium text-theme-text-secondary tracking-[-0.224px]">
                   <span className="flex items-center gap-2">
@@ -366,107 +426,78 @@ export default function ProjectDetail() {
       {/* Tasks Tab */}
       {activeTab === 'tasks' && (
         <DragDropContext onDragEnd={handleDragEnd}>
-          <motion.div 
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            className="space-y-6"
-          >
-            {/* Action Bar */}
-            <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 justify-between">
-              
-              <div className="flex items-center gap-4">
-                {/* View Toggle */}
-                <div className="flex items-center p-1 bg-white border border-theme-border rounded-[12px] shadow-sm">
-                  <button
-                    onClick={() => setViewMode('list')}
-                    className={`flex items-center gap-2 px-3 py-1.5 rounded-[9px] text-[13px] font-medium transition-all duration-200 ${
-                      viewMode === 'list' 
-                        ? 'bg-theme-secondary text-theme-text shadow-sm' 
-                        : 'text-theme-text-secondary hover:text-theme-text'
-                    }`}
-                  >
-                    <LayoutList className="w-4 h-4" />
-                    List
-                  </button>
-                  <button
-                    onClick={() => setViewMode('board')}
-                    className={`flex items-center gap-2 px-3 py-1.5 rounded-[9px] text-[13px] font-medium transition-all duration-200 ${
-                      viewMode === 'board' 
-                        ? 'bg-theme-secondary text-theme-text shadow-sm' 
-                        : 'text-theme-text-secondary hover:text-theme-text'
-                    }`}
-                  >
-                    <KanbanSquare className="w-4 h-4" />
-                    Board
-                  </button>
-                </div>
-
-                {/* Filters (only visible in List view) */}
-                {viewMode === 'list' && (
-                  <div className="hidden sm:flex items-center gap-2 flex-wrap">
-                    <Filter className="w-4 h-4 text-gray-400 mr-1" />
-                    <select
-                      value={statusFilter}
-                      onChange={(e) => setStatusFilter(e.target.value)}
-                      className="text-[13px] font-medium bg-white border border-theme-border rounded-[8px] px-2 py-1.5 focus:outline-none focus:border-theme-primary cursor-pointer"
-                    >
-                      {STATUS_FILTERS.map(f => (
-                        <option key={f.value} value={f.value}>{f.label}</option>
-                      ))}
-                    </select>
-
-                    <Flag className="w-4 h-4 text-gray-400 ml-2 mr-1" />
-                    <select
-                      value={priorityFilter}
-                      onChange={(e) => setPriorityFilter(e.target.value)}
-                      className="text-[13px] font-medium bg-white border border-theme-border rounded-[8px] px-2 py-1.5 focus:outline-none focus:border-theme-primary cursor-pointer"
-                    >
-                      {PRIORITY_FILTERS.map(f => (
-                        <option key={f.value} value={f.value}>{f.label}</option>
-                      ))}
-                    </select>
-                    
-                    <div className="relative ml-2">
-                      <Search className="w-4 h-4 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                      <input
-                        type="text"
-                        placeholder="Search tasks..."
-                        value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                        className="pl-8 pr-3 py-1.5 text-[13px] bg-white border border-theme-border rounded-[8px] w-48 focus:outline-none focus:border-theme-primary transition-colors"
-                      />
-                    </div>
-                  </div>
-                )}
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
+            {/* Top Bar with View Mode Toggle & New Task button */}
+            <div className="flex items-center justify-between gap-4">
+              <div className="flex items-center p-1 bg-white border border-theme-border rounded-[12px] shadow-sm">
+                <button
+                  onClick={() => setViewMode('board')}
+                  className={`flex items-center gap-2 px-3.5 py-1.5 rounded-[9px] text-[13px] font-medium transition-all duration-200 ${
+                    viewMode === 'board'
+                      ? 'bg-theme-secondary text-theme-text shadow-sm'
+                      : 'text-theme-text-secondary hover:text-theme-text'
+                  }`}
+                >
+                  <KanbanSquare className="w-4 h-4" />
+                  Kanban Board
+                </button>
+                <button
+                  onClick={() => setViewMode('list')}
+                  className={`flex items-center gap-2 px-3.5 py-1.5 rounded-[9px] text-[13px] font-medium transition-all duration-200 ${
+                    viewMode === 'list'
+                      ? 'bg-theme-secondary text-theme-text shadow-sm'
+                      : 'text-theme-text-secondary hover:text-theme-text'
+                  }`}
+                >
+                  <LayoutList className="w-4 h-4" />
+                  List View
+                </button>
               </div>
 
               <button
                 id="add-task-btn"
-                onClick={() => { setEditingTask(null); setTaskModalOpen(true); }}
-                className="btn-primary w-full sm:w-auto justify-center"
+                onClick={() => {
+                  setEditingTask(null);
+                  setTaskModalOpen(true);
+                }}
+                className="btn-primary"
               >
                 <Plus className="w-4 h-4" />
                 New Task
               </button>
             </div>
 
-            {/* Task list / board */}
+            {/* Kanban Filter & Saved Views Bar */}
+            <KanbanFilterBar
+              projectId={id}
+              members={members}
+              filters={filters}
+              setFilters={setFilters}
+              sort={sort}
+              setSort={setSort}
+              onResetFilters={handleResetFilters}
+            />
+
+            {/* Task list / board content */}
             {tasksLoading ? (
               <div className="flex justify-center py-24">
                 <LoadingSpinner size="md" />
               </div>
-            ) : tasks.length === 0 && viewMode === 'list' ? (
-              <EmptyState 
+            ) : tasks.length === 0 ? (
+              <EmptyState
                 icon={CheckSquare}
                 iconClass="bg-gray-50 text-gray-400"
-                title={statusFilter ? `No ${statusFilter.toLowerCase().replace('_', ' ')} tasks` : 'No tasks yet'}
-                description={statusFilter ? 'Try a different filter or create a new task.' : 'Add your first task to get started.'}
-                actionLabel={!statusFilter ? "Create Task" : undefined}
-                onAction={!statusFilter ? () => { setEditingTask(null); setTaskModalOpen(true); } : undefined}
+                title="No tasks match your filters"
+                description="Try clearing your filters or create a new task."
+                actionLabel="Create Task"
+                onAction={() => {
+                  setEditingTask(null);
+                  setTaskModalOpen(true);
+                }}
               />
             ) : viewMode === 'list' ? (
               <div className="grid gap-4">
-                {filteredTasks.map((task) => (
+                {tasks.map((task) => (
                   <TaskCard
                     key={task.id}
                     task={task}
@@ -478,8 +509,8 @@ export default function ProjectDetail() {
                 ))}
               </div>
             ) : (
-              <KanbanBoard 
-                tasks={filteredTasks}
+              <KanbanBoard
+                tasks={tasks}
                 isAdmin={isAdmin}
                 onEdit={handleEditTask}
                 onDelete={handleDeleteTask}
@@ -491,12 +522,14 @@ export default function ProjectDetail() {
 
       {/* Members Tab */}
       {activeTab === 'members' && (
-        <motion.div 
+        <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           className="bg-white border border-theme-border rounded-[24px] p-8 shadow-product"
         >
-          <h3 className="text-[21px] font-semibold text-theme-text mb-6 tracking-[-0.374px]">Project Members</h3>
+          <h3 className="text-[21px] font-semibold text-theme-text mb-6 tracking-[-0.374px]">
+            Project Members
+          </h3>
           <MemberList
             members={members}
             projectId={id}
@@ -510,12 +543,14 @@ export default function ProjectDetail() {
 
       {/* Activity Tab */}
       {activeTab === 'activity' && (
-        <motion.div 
+        <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           className="bg-white border border-theme-border rounded-[24px] p-8 shadow-product"
         >
-          <h3 className="text-[21px] font-semibold text-theme-text mb-6 tracking-[-0.374px]">Project Activity</h3>
+          <h3 className="text-[21px] font-semibold text-theme-text mb-6 tracking-[-0.374px]">
+            Project Activity
+          </h3>
           <ActivityFeed projectId={id} />
         </motion.div>
       )}
@@ -523,7 +558,10 @@ export default function ProjectDetail() {
       {/* Task Modal */}
       <TaskModal
         isOpen={taskModalOpen}
-        onClose={() => { setTaskModalOpen(false); setEditingTask(null); }}
+        onClose={() => {
+          setTaskModalOpen(false);
+          setEditingTask(null);
+        }}
         onSuccess={handleTaskSuccess}
         projectId={id}
         members={members}
