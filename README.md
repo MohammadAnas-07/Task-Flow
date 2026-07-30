@@ -18,7 +18,7 @@ https://task-flow-omega-cyan.vercel.app/
 - **Encrypted Token Security** - Integration access and refresh tokens are encrypted at rest in PostgreSQL using AES-256-GCM via `ENCRYPTION_SECRET`.
 - **Custom Views, Advanced Filtering & Sorting** - Multi-criteria filtering (Assignee, Priority, Tag, Status, Due Date Range) and sorting (Due Date, Priority, Created Date, Custom Manual Order) with per-user Saved View presets.
 - **Task Discussion & Comments** - Real-time thread comments on tasks with live activity logging.
-- **Authentication** - Email/password plus Google and GitHub login, JWT stored in httpOnly cookies.
+- **Authentication & Access Control** - Email/password plus Google and GitHub login, JWT stored in httpOnly cookies, rate-limited signup/login (10 attempts / 15 min per IP), and project-membership checks enforced on every route and socket room join, not just the API layer.
 - **Productivity Analytics & AI Assistant** - AI-powered project health summaries, workload distribution, and automated meeting action-item extraction powered by Google Gemini.
 - **Responsive & Modern UI** - Raycast & Linear inspired dark/light aesthetics built with Tailwind CSS and Framer Motion.
 
@@ -112,21 +112,15 @@ flowchart TD
 
 ---
 
-## Benchmarks
+## Known Limitations
 
-**Lighthouse (desktop):**
-- Performance: 98/100
-- Accessibility: 100/100
-- Best Practices: 100/100
-- SEO: 100/100
+Being upfront about what this doesn't do yet:
 
-**API & System Latency:**
-- JWT generation: ~45ms
-- Prisma → PostgreSQL queries: ~15-30ms
-- WebSocket event broadcast: ~5-15ms
-- AES-256-GCM token encryption/decryption: < 1ms
-- Gemini AI calls: ~1.2s-2.5s
-- PDF/CSV background generation: ~150-350ms (non-blocking thread)
+- Background export jobs run in-process (`setImmediate`), not on a real queue like BullMQ or Redis. That's fine for one server instance, but jobs won't survive a restart or spread across multiple instances.
+- Socket.io runs without a Redis adapter, so real-time events only reach clients connected to the same server process. Horizontal scaling would break cross-instance broadcast.
+- No CI pipeline yet. Tests run locally (`npm test`) but nothing gates merges; a case-sensitive import path (`pdfmake/js/printer` vs the real `Printer.js`) passed locally on Windows and broke production on Render's Linux host before anyone caught it.
+- The client ships as a single ~1.2MB JS bundle with no route-based code splitting.
+- Hosted on free tiers (Render + Neon), so the API cold-starts after inactivity.
 
 ---
 
@@ -143,7 +137,15 @@ flowchart TD
 - [x] Google Calendar sync for task due dates
 - [x] Encrypted integration tokens at rest (AES-256-GCM)
 
-### Phase 3: Advanced AI & Mobile
+### Phase 3: Hardening & Scale
+- [x] Close authorization gaps: project-membership checks on socket room joins and comment routes, not just REST endpoints
+- [x] Rate-limit auth endpoints against brute-force attempts
+- [ ] GitHub Actions CI: run tests and a Linux build on every PR
+- [ ] Move background exports to a real job queue (BullMQ + Redis)
+- [ ] Redis adapter for Socket.io so real-time events work across multiple server instances
+- [ ] Code-split the client bundle by route
+
+### Phase 4: Advanced AI & Mobile
 - [ ] AI forecasting for project completion timelines
 - [ ] Automatic task assignment based on team workload
 - [ ] Native mobile apps (React Native) for iOS and Android
@@ -160,7 +162,7 @@ flowchart TD
 
 ```bash
 git clone https://github.com/MohammadAnas-07/Task-Flow.git
-cd team-task-manager
+cd Task-Flow
 ```
 
 ### 2. Install server dependencies
@@ -256,6 +258,7 @@ npm test
 - Socket.io + Yjs CRDT synchronization
 - PostgreSQL + Prisma ORM
 - AES-256-GCM Token Encryption (`crypto`)
+- express-rate-limit (brute-force protection on auth routes)
 - pdfmake & json2csv (Reporting Engine)
 - googleapis & Slack Webhook API
 - JWT (httpOnly cookies) and OAuth 2.0 (Google, GitHub, Slack)
@@ -289,7 +292,7 @@ npm test
 | PUT | `/api/integrations/:id/events` | Update integration event triggers | ✅ |
 | DELETE | `/api/integrations/:id` | Disconnect integration | ✅ |
 | POST | `/api/exports/projects/:projectId` | Trigger background CSV/PDF export job | ✅ |
-| GET | `/api/exports/download/:fileName` | Download generated CSV/PDF file | Public |
+| GET | `/api/exports/download/:fileName` | Download generated CSV/PDF file | ✅ Owner/Member |
 
 ---
 
