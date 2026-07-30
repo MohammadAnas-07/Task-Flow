@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { parse: parseCsv } = require('json2csv');
 const pdfmakePrinter = require('pdfmake/js/printer');
 const PdfPrinter = pdfmakePrinter.default || pdfmakePrinter || require('pdfmake');
@@ -142,7 +143,7 @@ const processExportJob = (jobId) => {
         orderBy: { createdAt: 'desc' },
       });
 
-      const fileName = `export_${job.projectId}_${job.format.toLowerCase()}_${Date.now()}.${job.format.toLowerCase()}`;
+      const fileName = `export_${job.projectId}_${job.format.toLowerCase()}_${Date.now()}_${crypto.randomUUID()}.${job.format.toLowerCase()}`;
       const filePath = path.join(EXPORTS_DIR, fileName);
       const fileUrl = `/api/exports/download/${fileName}`;
 
