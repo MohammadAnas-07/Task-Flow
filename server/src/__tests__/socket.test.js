@@ -2,6 +2,14 @@ const http = require('http');
 const express = require('express');
 const jwt = require('jsonwebtoken');
 const { io: Client } = require('socket.io-client');
+
+jest.mock('../lib/prisma', () => ({
+  project: { findUnique: jest.fn() },
+  projectMember: { findUnique: jest.fn() },
+  task: { findUnique: jest.fn() },
+}));
+
+const prisma = require('../lib/prisma');
 const { initSocket, emitToProject, emitToUser, emitToTask } = require('../lib/socket');
 const { registerYjsSocketHandlers } = require('../lib/yjs');
 
@@ -21,6 +29,17 @@ describe('Socket.io Real-time Event Handlers', () => {
     process.env.JWT_SECRET = JWT_SECRET;
     token1 = jwt.sign(user1, JWT_SECRET);
     token2 = jwt.sign(user2, JWT_SECRET);
+
+    // user-2 owns project-123 (and its task task-collab-1); user-1 has no relation to it
+    prisma.project.findUnique.mockImplementation(async ({ where }) => {
+      if (where.id === 'project-123') return { ownerId: 'user-2' };
+      return null;
+    });
+    prisma.projectMember.findUnique.mockResolvedValue(null);
+    prisma.task.findUnique.mockImplementation(async ({ where }) => {
+      if (where.id === 'task-collab-1') return { projectId: 'project-123' };
+      return null;
+    });
 
     const app = express();
     httpServer = http.createServer(app);
@@ -90,6 +109,38 @@ describe('Socket.io Real-time Event Handlers', () => {
         });
       }, 100);
     });
+  });
+
+  test('should reject join_project for a user who is not a project owner or member', (done) => {
+    clientSocket1.emit('join_project', 'project-123');
+
+    clientSocket1.on('error', (payload) => {
+      expect(payload.event).toBe('join_project');
+      clientSocket1.off('error');
+      done();
+    });
+  });
+
+  test('should reject join_task for a user unauthorized on the task\'s project', (done) => {
+    clientSocket1.emit('join_task', 'task-collab-1');
+
+    clientSocket1.on('error', (payload) => {
+      expect(payload.event).toBe('join_task');
+      clientSocket1.off('error');
+      done();
+    });
+  });
+
+  test('should allow join_task for the owner of the task\'s project', (done) => {
+    clientSocket2.on('ping_after_join', (data) => {
+      expect(data.ok).toBe(true);
+      done();
+    });
+
+    clientSocket2.emit('join_task', 'task-collab-1');
+    setTimeout(() => {
+      emitToTask('task-collab-1', 'ping_after_join', { ok: true });
+    }, 100);
   });
 
   test('should deliver targeted user notifications for task_assigned', (done) => {

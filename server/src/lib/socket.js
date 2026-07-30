@@ -1,8 +1,26 @@
 const { Server } = require('socket.io');
 const jwt = require('jsonwebtoken');
 const cookie = require('cookie');
+const prisma = require('./prisma');
 
 let io = null;
+
+// Project owners and members are authorized; everyone else is rejected
+const isProjectMember = async (userId, projectId) => {
+  const project = await prisma.project.findUnique({
+    where: { id: projectId },
+    select: { ownerId: true },
+  });
+
+  if (!project) return false;
+  if (project.ownerId === userId) return true;
+
+  const membership = await prisma.projectMember.findUnique({
+    where: { userId_projectId: { userId, projectId } },
+  });
+
+  return !!membership;
+};
 
 const initSocket = (server, allowedOrigins) => {
   io = new Server(server, {
@@ -51,11 +69,17 @@ const initSocket = (server, allowedOrigins) => {
     }
 
     // Join / leave project rooms
-    socket.on('join_project', (projectId) => {
-      if (projectId) {
-        socket.join(`project:${projectId}`);
-        console.log(`Socket ${socket.id} joined room project:${projectId}`);
+    socket.on('join_project', async (projectId) => {
+      if (!projectId) return;
+
+      const authorized = await isProjectMember(userId, projectId);
+      if (!authorized) {
+        socket.emit('error', { event: 'join_project', message: 'You are not authorized to join this project room' });
+        return;
       }
+
+      socket.join(`project:${projectId}`);
+      console.log(`Socket ${socket.id} joined room project:${projectId}`);
     });
 
     socket.on('leave_project', (projectId) => {
@@ -66,11 +90,27 @@ const initSocket = (server, allowedOrigins) => {
     });
 
     // Join / leave task rooms
-    socket.on('join_task', (taskId) => {
-      if (taskId) {
-        socket.join(`task:${taskId}`);
-        console.log(`Socket ${socket.id} joined room task:${taskId}`);
+    socket.on('join_task', async (taskId) => {
+      if (!taskId) return;
+
+      const task = await prisma.task.findUnique({
+        where: { id: taskId },
+        select: { projectId: true },
+      });
+
+      if (!task) {
+        socket.emit('error', { event: 'join_task', message: 'Task not found' });
+        return;
       }
+
+      const authorized = await isProjectMember(userId, task.projectId);
+      if (!authorized) {
+        socket.emit('error', { event: 'join_task', message: 'You are not authorized to join this task room' });
+        return;
+      }
+
+      socket.join(`task:${taskId}`);
+      console.log(`Socket ${socket.id} joined room task:${taskId}`);
     });
 
     socket.on('leave_task', (taskId) => {
