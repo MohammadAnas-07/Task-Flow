@@ -1,5 +1,7 @@
 # Task Flow
 
+[![CI](https://github.com/MohammadAnas-07/Task-Flow/actions/workflows/ci.yml/badge.svg)](https://github.com/MohammadAnas-07/Task-Flow/actions/workflows/ci.yml)
+
 A full-stack team collaboration, real-time task management, and AI-powered productivity app with WebSockets, CRDT live editing, third-party integrations, and background reporting.
 
 ## Live Demo
@@ -118,7 +120,7 @@ Being upfront about what this doesn't do yet:
 
 - Background export jobs run in-process (`setImmediate`), not on a real queue like BullMQ or Redis. That's fine for one server instance, but jobs won't survive a restart or spread across multiple instances.
 - Socket.io runs without a Redis adapter, so real-time events only reach clients connected to the same server process. Horizontal scaling would break cross-instance broadcast.
-- No CI pipeline yet. Tests run locally (`npm test`) but nothing gates merges; a case-sensitive import path (`pdfmake/js/printer` vs the real `Printer.js`) passed locally on Windows and broke production on Render's Linux host before anyone caught it.
+- CI runs tests and a client build on Linux for every PR, but there's no branch protection rule enforcing it yet, so a direct push to `main` can still skip it. That gap is exactly how a case-sensitive import path (`pdfmake/js/printer` vs the real `Printer.js`) once passed locally on Windows and broke production on Render's Linux host.
 - The client ships as a single ~1.2MB JS bundle with no route-based code splitting.
 - Hosted on free tiers (Render + Neon), so the API cold-starts after inactivity.
 
@@ -140,7 +142,7 @@ Being upfront about what this doesn't do yet:
 ### Phase 3: Hardening & Scale
 - [x] Close authorization gaps: project-membership checks on socket room joins and comment routes, not just REST endpoints
 - [x] Rate-limit auth endpoints against brute-force attempts
-- [ ] GitHub Actions CI: run tests and a Linux build on every PR
+- [x] GitHub Actions CI: run tests and a Linux build on every PR
 - [ ] Move background exports to a real job queue (BullMQ + Redis)
 - [ ] Redis adapter for Socket.io so real-time events work across multiple server instances
 - [ ] Code-split the client bundle by route
@@ -264,6 +266,7 @@ npm test
 - JWT (httpOnly cookies) and OAuth 2.0 (Google, GitHub, Slack)
 - Google Gemini API (`@google/genai`)
 - Jest & Supertest (Unit & Integration tests)
+- GitHub Actions (CI: tests + client build on every PR)
 
 ---
 
