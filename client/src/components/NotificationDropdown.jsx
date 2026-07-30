@@ -184,7 +184,7 @@ export default function NotificationDropdown() {
                               !n.isRead ? 'font-medium text-theme-text' : 'text-theme-text-secondary'
                             }`}
                           >
-                            {n.message ? n.message.replace(/\s*\(Ref: [^)]+\)/gi, '') : ''}
+                            {n.message}
                           </p>
                           <span className="text-[11px] text-gray-400 mt-1 block">
                             {new Date(n.createdAt).toLocaleDateString()}
