@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useContext } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Bell, CheckCircle2, Clock, Inbox, CheckSquare, Users, MessageSquare, Download } from 'lucide-react';
+import { Bell, CheckCircle2, Clock, Inbox, CheckSquare, Users, MessageSquare, Download, X } from 'lucide-react';
 import api from '../api/axios';
 import { SocketContext } from '../context/SocketContext';
 
@@ -93,6 +93,21 @@ export default function NotificationDropdown() {
     }
   };
 
+  const handleDelete = async (id) => {
+    try {
+      await api.delete(`/api/notifications/${id}`);
+      setNotifications((prev) => {
+        const target = prev.find((n) => n.id === id);
+        if (target && !target.isRead) {
+          setUnreadCount((count) => Math.max(0, count - 1));
+        }
+        return prev.filter((n) => n.id !== id);
+      });
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
   return (
     <div className="relative" ref={dropdownRef}>
       <button
@@ -149,7 +164,7 @@ export default function NotificationDropdown() {
                     return (
                       <div
                         key={n.id}
-                        className={`p-4 hover:bg-theme-secondary/50 transition-colors flex gap-3 ${
+                        className={`group relative p-4 hover:bg-theme-secondary/50 transition-colors flex gap-3 ${
                           !n.isRead ? 'bg-blue-50/40' : ''
                         }`}
                         onClick={() => !n.isRead && handleMarkAsRead(n.id)}
@@ -163,7 +178,7 @@ export default function NotificationDropdown() {
                         >
                           <Icon className="w-4 h-4" />
                         </div>
-                        <div className="flex-1 cursor-pointer">
+                        <div className="flex-1 cursor-pointer pr-5">
                           <p
                             className={`text-[14px] ${
                               !n.isRead ? 'font-medium text-theme-text' : 'text-theme-text-secondary'
@@ -176,8 +191,18 @@ export default function NotificationDropdown() {
                           </span>
                         </div>
                         {!n.isRead && (
-                          <div className="w-2 h-2 bg-theme-primary rounded-full mt-2 flex-shrink-0" />
+                          <div className="w-2 h-2 bg-theme-primary rounded-full mt-2 flex-shrink-0 group-hover:opacity-0 transition-opacity" />
                         )}
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDelete(n.id);
+                          }}
+                          aria-label="Delete notification"
+                          className="absolute top-3 right-3 p-1 rounded-full text-theme-text-secondary opacity-0 group-hover:opacity-100 hover:bg-theme-secondary hover:text-theme-text transition-opacity focus:opacity-100"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
                       </div>
                     );
                   })}
