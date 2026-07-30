@@ -21,6 +21,7 @@ const requireRole = (...roles) => {
       }
 
       if (project.ownerId === userId) {
+        req.projectRole = { isOwner: true, role: 'ADMIN' };
         return next();
       }
 
@@ -39,6 +40,8 @@ const requireRole = (...roles) => {
         return res.status(403).json({ error: 'Insufficient permissions for this action' });
       }
 
+      // Downstream handlers can read the already-resolved role instead of re-querying
+      req.projectRole = { isOwner: false, role: membership.role };
       next();
     } catch (err) {
       console.error('Role middleware error:', err);

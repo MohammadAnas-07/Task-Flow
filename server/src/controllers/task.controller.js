@@ -176,16 +176,8 @@ const updateTask = async (req, res) => {
       return res.status(404).json({ error: 'Task not found' });
     }
 
-    const membership = await prisma.projectMember.findUnique({
-      where: { userId_projectId: { userId, projectId } },
-    });
-
-    const project = await prisma.project.findUnique({
-      where: { id: projectId },
-      select: { ownerId: true },
-    });
-
-    const isAdmin = project.ownerId === userId || (membership && membership.role === 'ADMIN');
+    // requireRole('ADMIN', 'MEMBER') already confirmed project access and resolved the caller's role
+    const isAdmin = req.projectRole.isOwner || req.projectRole.role === 'ADMIN';
     const isAssignee = task.assigneeId === userId;
 
     if (!isAdmin && !isAssignee) {
