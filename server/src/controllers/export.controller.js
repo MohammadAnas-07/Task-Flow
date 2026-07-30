@@ -39,13 +39,31 @@ const createExport = async (req, res) => {
 const downloadExport = async (req, res) => {
   try {
     const { fileName } = req.params;
-    const filePath = path.join(EXPORTS_DIR, fileName);
+    const userId = req.user.userId;
+
+    const job = await prisma.exportJob.findFirst({ where: { fileName } });
+
+    if (!job) {
+      return res.status(404).json({ error: 'Export file not found or expired' });
+    }
+
+    if (job.userId !== userId) {
+      const membership = await prisma.projectMember.findFirst({
+        where: { userId, projectId: job.projectId },
+      });
+
+      if (!membership) {
+        return res.status(403).json({ error: 'You do not have access to this export' });
+      }
+    }
+
+    const filePath = path.join(EXPORTS_DIR, job.fileName);
 
     if (!fs.existsSync(filePath)) {
       return res.status(404).json({ error: 'Export file not found or expired' });
     }
 
-    res.download(filePath, fileName);
+    res.download(filePath, job.fileName);
   } catch (err) {
     console.error('Download export error:', err);
     res.status(500).json({ error: 'Internal server error' });
