@@ -1,0 +1,14 @@
+name: Keep Alive
+
+on:
+  schedule:
+    - cron: '*/14 * * * *'
+  workflow_dispatch:
+
+jobs:
+  ping:
+    name: Ping Render backend
+    runs-on: ubuntu-latest
+    steps:
+      - name: Curl health check
+        run: curl -f https://task-flow-ha47.onrender.com/ || true
