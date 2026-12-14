@@ -210,12 +210,12 @@ Design laws review.
 
 ## Chunk 38
 Performance and SEO.
-- Caching (API, queries, HTTP headers), compression, N+1 fixes, images, CDN, Lighthouse before/after; sitemap, robots, meta, OG, favicon set, link check in CI.
+- Caching (API, queries, HTTP headers), compression, N+1 fixes, images, CDN, Lighthouse before/after scores (record both in the chunk report); sitemap, robots, meta, OG, favicon set, link check in CI.
 - IDs: `E1.1` `E1.4` `E1.6` `E1.7` `E1.10` `E1.11` `E1.13` `E1.14` `E2.2` `E2.5` `O23` `O24` `O25` `O26` `O27`
 
 ## Chunk 39
 Ops: quotas, monitoring, load.
-- Per-tenant quotas and concurrency limits, queue/DLQ metrics, alerting, perf monitoring, spend caps list, k6 load test on local/staging.
+- Per-tenant quotas and concurrency limits, queue/DLQ metrics, alerting, perf monitoring, spend caps list, autocannon load test on local/staging only (never production).
 - IDs: `O9` `O10` `O12` `B26` `C1`
 
 ## Chunk 40
