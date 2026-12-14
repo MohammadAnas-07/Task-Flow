@@ -1,8 +1,9 @@
 const bcrypt = require('bcryptjs');
-const jwt = require('jsonwebtoken');
 const prisma = require('../lib/prisma');
 const axios = require('axios');
-const { createState, consumeState } = require('../lib/oauthState');
+const { createState, consumeState, safeEqual } = require('../lib/oauthState');
+const { signToken, verifyToken, TOKEN_TTL_SECONDS } = require('../lib/token');
+const { disconnectUserSockets } = require('../lib/socket');
 
 const isProduction = process.env.NODE_ENV === 'production';
 
@@ -11,8 +12,13 @@ const cookieOptions = {
   secure: isProduction,
   sameSite: isProduction ? "none" : "lax",
   path: "/",
-  maxAge: 7 * 24 * 60 * 60 * 1000,
+  maxAge: TOKEN_TTL_SECONDS * 1000,
 };
+
+const BCRYPT_COST = 12;
+// Compared against when the account is missing or has no password, so every failed login costs one bcrypt compare.
+const DUMMY_HASH = bcrypt.hashSync('task-flow-dummy-password', BCRYPT_COST);
+const INVALID_CREDENTIALS = { error: 'Invalid credentials' };
 
 const signup = async (req, res) => {
   try {
@@ -25,28 +31,21 @@ const signup = async (req, res) => {
     }
 
     // Hash password
-    const hashedPassword = await bcrypt.hash(password, 12);
+    const hashedPassword = await bcrypt.hash(password, BCRYPT_COST);
 
     // Create user
     const user = await prisma.user.create({
       data: { name, email, password: hashedPassword, provider: 'email' },
-      select: { id: true, name: true, email: true, createdAt: true },
+      select: { id: true, name: true, email: true, createdAt: true, tokenVersion: true },
     });
 
-    // Generate token
-    const token = jwt.sign({ userId: user.id }, process.env.JWT_SECRET, { expiresIn: '7d' });
+    const { tokenVersion: _tv, ...publicUser } = user;
+    res.cookie('token', signToken(user), cookieOptions);
 
-    // Set cookie
-    res.cookie('token', token, cookieOptions);
-
-    res.status(201).json({ user });
+    res.status(201).json({ user: publicUser });
   } catch (err) {
-    console.error('SIGNUP ERROR:', {
-      message: err.message,
-      stack: err.stack,
-      body: { ...req.body, password: '***' } // Log everything but the password
-    });
-    res.status(500).json({ error: 'Internal server error', details: err.message });
+    console.error('SIGNUP ERROR:', { message: err.message, stack: err.stack });
+    res.status(500).json({ error: 'Internal server error' });
   }
 };
 
@@ -54,42 +53,37 @@ const login = async (req, res) => {
   try {
     const { email, password } = req.body;
 
-    // Find user
+    // Same work and same response whether the account is missing, OAuth-only or the password is wrong
     const user = await prisma.user.findUnique({ where: { email } });
-    if (!user) {
-      return res.status(401).json({ error: 'Invalid credentials' });
+    const isValidPassword = await bcrypt.compare(password, user?.password || DUMMY_HASH);
+    if (!user?.password || !isValidPassword) {
+      return res.status(401).json(INVALID_CREDENTIALS);
     }
 
-    // Check password (if user signed up via OAuth they won't have a password)
-    if (!user.password) {
-      return res.status(401).json({ error: `Please sign in using your ${user.provider} account.` });
+    // Upgrade hashes created with a lower cost
+    if (bcrypt.getRounds(user.password) < BCRYPT_COST) {
+      await prisma.user.update({ where: { id: user.id }, data: { password: await bcrypt.hash(password, BCRYPT_COST) } });
     }
 
-    const isValidPassword = await bcrypt.compare(password, user.password);
-    if (!isValidPassword) {
-      return res.status(401).json({ error: 'Invalid credentials' });
-    }
+    res.cookie('token', signToken(user), cookieOptions);
 
-    // Generate token
-    const token = jwt.sign({ userId: user.id }, process.env.JWT_SECRET, { expiresIn: '7d' });
-
-    // Set cookie
-    res.cookie('token', token, cookieOptions);
-
-    const { password: _, ...userWithoutPassword } = user;
-    res.json({ user: userWithoutPassword });
+    const { password: _, tokenVersion: _tv, providerId: _pid, ...publicUser } = user;
+    res.json({ user: publicUser });
   } catch (err) {
-    console.error('LOGIN ERROR:', {
-      message: err.message,
-      stack: err.stack,
-      email: req.body.email
-    });
-    res.status(500).json({ error: 'Internal server error', details: err.message });
+    console.error('LOGIN ERROR:', { message: err.message, stack: err.stack });
+    res.status(500).json({ error: 'Internal server error' });
   }
 };
 
+// No auth middleware: an expired cookie must still be able to log out.
 const logout = async (req, res) => {
   try {
+    // Revoke every token for this user (all devices), not just this cookie
+    const decoded = await verifyToken(req.cookies?.token);
+    if (decoded) {
+      await prisma.user.update({ where: { id: decoded.userId }, data: { tokenVersion: { increment: 1 } } });
+      disconnectUserSockets(decoded.userId);
+    }
     res.clearCookie('token', {
       ...cookieOptions,
       maxAge: 0,
@@ -182,14 +176,11 @@ const loginError = (res, code) => res.redirect(`${process.env.CLIENT_URL}/login?
 
 // Issues a signed state and binds it to this browser with a cookie (blocks login CSRF).
 // `?link=1` from a logged-in user marks the flow as "link this provider to my account".
-const issueLoginState = (req, res, provider) => {
+const issueLoginState = async (req, res, provider) => {
   let linkUserId;
   if (req.query.link) {
-    try {
-      linkUserId = jwt.verify(req.cookies?.token, process.env.JWT_SECRET).userId;
-    } catch {
-      return null;
-    }
+    linkUserId = (await verifyToken(req.cookies?.token))?.userId;
+    if (!linkUserId) return null;
   }
   const { state, nonce } = createState(`login_${provider}`, linkUserId ? { linkUserId } : {});
   res.cookie(OAUTH_STATE_COOKIE, nonce, oauthStateCookieOptions);
@@ -201,15 +192,15 @@ const verifyLoginState = (req, res, provider) => {
   const data = consumeState(req.query.state, `login_${provider}`);
   const browserNonce = req.cookies?.[OAUTH_STATE_COOKIE];
   res.clearCookie(OAUTH_STATE_COOKIE, { ...oauthStateCookieOptions, maxAge: undefined });
-  if (!data || !browserNonce || data.nonce !== browserNonce) return null;
+  if (!data || !browserNonce || !safeEqual(data.nonce, browserNonce)) return null;
   return data;
 };
 
 const googleRedirectUri = (req) =>
   `${process.env.SERVER_URL || `${req.protocol}://${req.get('host')}`}/api/auth/google/callback`;
 
-const googleLogin = (req, res) => {
-  const state = issueLoginState(req, res, 'google');
+const googleLogin = async (req, res) => {
+  const state = await issueLoginState(req, res, 'google');
   if (!state) return loginError(res, 'not_authenticated');
   const url = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${process.env.GOOGLE_CLIENT_ID}&redirect_uri=${encodeURIComponent(googleRedirectUri(req))}&response_type=code&scope=profile%20email&state=${encodeURIComponent(state)}`;
   res.redirect(url);
@@ -247,8 +238,8 @@ const googleCallback = async (req, res) => {
   }
 };
 
-const githubLogin = (req, res) => {
-  const state = issueLoginState(req, res, 'github');
+const githubLogin = async (req, res) => {
+  const state = await issueLoginState(req, res, 'github');
   if (!state) return loginError(res, 'not_authenticated');
   const url = `https://github.com/login/oauth/authorize?client_id=${process.env.GITHUB_CLIENT_ID}&scope=user:email&state=${encodeURIComponent(state)}`;
   res.redirect(url);
@@ -315,9 +306,8 @@ const handleOAuthLogin = async (res, { email, name, avatarUrl, provider, provide
     }
   }
 
-  const token = jwt.sign({ userId: user.id }, process.env.JWT_SECRET, { expiresIn: '7d' });
-  res.cookie('token', token, cookieOptions);
+  res.cookie('token', signToken(user), cookieOptions);
   res.redirect(`${process.env.CLIENT_URL}/dashboard?login_success=${provider}`);
 };
 
-module.exports = { signup, login, logout, me, updateProfile, googleLogin, googleCallback, githubLogin, githubCallback };
+module.exports = { cookieOptions, signup, login, logout, me, updateProfile, googleLogin, googleCallback, githubLogin, githubCallback };
