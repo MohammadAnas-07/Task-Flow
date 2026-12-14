@@ -56,7 +56,7 @@ The React client communicates with the Express backend through a RESTful JSON AP
 ### Third-Party Integrations & Background Reporting
 1. **Slack Notifications:** Task creation or status changes trigger Slack Block Kit notifications dispatched to configured workspace channels via encrypted webhooks/access tokens.
 2. **Google Calendar Due Date Sync:** Task due dates automatically push to the user's Google Calendar. Updates or deletions in Task Flow dynamically edit or delete the corresponding Google Calendar event (`googleCalendarEventId`).
-3. **Background PDF/CSV Export Worker:** Export requests trigger non-blocking background workers (`processExportJob`). Generated files are written to `server/public/exports/` and emit an `export_ready` WebSocket event with direct download links.
+3. **Background PDF/CSV Export Worker:** Export requests run `processExportJob` via `setImmediate` in the API process (not a separate worker or thread; jobs are lost on restart; moving to BullMQ in Chunk 6). Generated files are written to `server/public/exports/` and emit an `export_ready` WebSocket event with direct download links.
 
 ---
 
@@ -64,8 +64,9 @@ The React client communicates with the Express backend through a RESTful JSON AP
 
 - **Token Encryption at Rest:** Integration tokens (Slack bot tokens, Google Calendar access/refresh tokens) are encrypted with **AES-256-GCM** using `ENCRYPTION_SECRET` before being written to PostgreSQL. Ciphertext format: `iv:authTag:encryptedHex`.
 - **Stateless Auth:** User sessions are managed via JWTs. Socket connections verify the same JWT on handshake.
-- **XSS & CSRF Protection:** JWTs are stored in `httpOnly` cookies, preventing exposure to client-side scripts.
-- **CORS:** Strict Cross-Origin Resource Sharing (CORS) policies protect REST API and Socket.io endpoints.
+- **XSS & CSRF Protection:** JWTs are stored in `httpOnly` cookies, preventing exposure to client-side scripts. CSRF tokens/Origin checks, helmet and CSP are planned in Chunk 4.
+- **CORS:** An origin allow-list (`http://localhost:5173` + `CLIENT_URL`, with credentials) protects REST API and Socket.io endpoints.
+- **Known gaps:** tracked in `docs/COVERAGE.md`; security fixes are scheduled in Chunks 1–5.
 
 ---
 
@@ -137,3 +138,13 @@ flowchart TD
 
 - **Backend Integration & Socket Tests:** Jest, Supertest, `socket.io-client` testing Socket.io auth, room routing, event emissions, and Yjs persistence.
 - **Integration & Security Tests:** Tests verifying AES-256-GCM token encryption/decryption, tampered ciphertext rejection, and CSV dataset formatting.
+- **Not covered yet:** no client tests, no lint, no type-check. CI: `.github/workflows/ci.yml` (server tests + client build).
+
+---
+
+## 8. Planned Evolution
+
+Task Flow is evolving into a workflow-automation platform (`docs/BLUEPRINT.md`) without rewriting existing features.
+- New backend code goes in `server/src/modules/` (queues, events, workflows, execution, triggers, actions, integrations, webhooks, approvals, ai).
+- Redis + BullMQ worker process; transactional outbox for task/project events; Socket.io Redis adapter.
+- The current-to-target file mapping is in `docs/COVERAGE.md` (Migration map). The chunk order is in `docs/phases.md`.
