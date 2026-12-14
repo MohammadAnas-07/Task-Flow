@@ -39,7 +39,7 @@ const getSlackAuthUrl = async (req, res) => {
   try {
     const clientId = process.env.SLACK_CLIENT_ID;
     if (!clientId) {
-      return res.status(400).json({ error: 'SLACK_CLIENT_ID is not configured in server environment' });
+      return res.status(503).json({ error: 'Slack integration is not available' });
     }
 
     const state = await issueIntegrationState(req, res, 'slack');
@@ -50,7 +50,7 @@ const getSlackAuthUrl = async (req, res) => {
     res.json({ url });
   } catch (err) {
     console.error('Get Slack Auth URL error:', err);
-    res.status(500).json({ error: err.message || 'Failed to generate Slack authorization URL' });
+    res.status(500).json({ error: 'Failed to generate Slack authorization URL' });
   }
 };
 
@@ -86,7 +86,7 @@ const handleSlackCallback = async (req, res) => {
 const getGoogleCalendarAuth = async (req, res) => {
   try {
     if (!process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET) {
-      return res.status(400).json({ error: 'GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET must be configured' });
+      return res.status(503).json({ error: 'Google Calendar integration is not available' });
     }
 
     const state = await issueIntegrationState(req, res, 'google_calendar');
@@ -96,7 +96,7 @@ const getGoogleCalendarAuth = async (req, res) => {
     res.json({ url });
   } catch (err) {
     console.error('Get Google Calendar Auth URL error:', err);
-    res.status(500).json({ error: err.message || 'Failed to generate Google Calendar auth URL' });
+    res.status(500).json({ error: 'Failed to generate Google Calendar auth URL' });
   }
 };
 

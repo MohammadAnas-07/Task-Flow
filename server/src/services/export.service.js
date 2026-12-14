@@ -188,7 +188,7 @@ const processExportJob = (jobId) => {
         where: { id: jobId },
         data: {
           status: 'FAILED',
-          error: err.message,
+          error: 'Export failed', // detail stays in the server log above
         },
       });
     }

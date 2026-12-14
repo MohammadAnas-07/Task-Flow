@@ -38,7 +38,7 @@ export default function AiMeetingAssistant() {
       setTasks(data.tasks);
       toast.success('Successfully analyzed notes');
     } catch (err) {
-      toast.error(err.response?.data?.error || 'Failed to analyze notes. Ensure GEMINI_API_KEY is configured.');
+      toast.error(err.response?.data?.error || 'Failed to analyze notes.');
     } finally {
       setAnalyzing(false);
     }
