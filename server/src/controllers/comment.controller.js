@@ -1,6 +1,7 @@
 const prisma = require('../lib/prisma');
 const { notifyUser, logActivity } = require('../services/notification.service');
 const { emitToProject, emitToTask, emitToUser } = require('../lib/socket');
+const logger = require('../lib/logger');
 
 const getComments = async (req, res) => {
   try {
@@ -17,7 +18,7 @@ const getComments = async (req, res) => {
 
     res.json({ comments });
   } catch (err) {
-    console.error('Get comments error:', err);
+    logger.error({ err }, 'Get comments error');
     res.status(500).json({ error: 'Internal server error' });
   }
 };
@@ -88,7 +89,7 @@ const createComment = async (req, res) => {
 
     res.status(201).json({ comment });
   } catch (err) {
-    console.error('Create comment error:', err);
+    logger.error({ err }, 'Create comment error');
     res.status(500).json({ error: 'Internal server error' });
   }
 };

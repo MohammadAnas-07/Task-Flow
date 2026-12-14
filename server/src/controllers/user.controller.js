@@ -1,4 +1,5 @@
 const prisma = require('../lib/prisma');
+const logger = require('../lib/logger');
 
 const getDashboard = async (req, res) => {
   try {
@@ -79,7 +80,7 @@ const getDashboard = async (req, res) => {
       projectCount,
     });
   } catch (err) {
-    console.error('Dashboard error:', err);
+    logger.error({ err }, 'Dashboard error');
     res.status(500).json({ error: 'Internal server error' });
   }
 };
@@ -104,7 +105,7 @@ const getMyTasks = async (req, res) => {
 
     res.json({ tasks });
   } catch (err) {
-    console.error('Get my tasks error:', err);
+    logger.error({ err }, 'Get my tasks error');
     res.status(500).json({ error: 'Internal server error' });
   }
 };

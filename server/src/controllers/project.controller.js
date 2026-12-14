@@ -2,6 +2,7 @@ const prisma = require('../lib/prisma');
 const { notifyUser, logActivity } = require('../services/notification.service');
 const { findUserByEmail } = require('../lib/userLookup');
 const { escapeHtml } = require('../lib/escape');
+const logger = require('../lib/logger');
 
 const getProjects = async (req, res) => {
   try {
@@ -23,7 +24,7 @@ const getProjects = async (req, res) => {
 
     res.json({ projects });
   } catch (err) {
-    console.error('Get projects error:', err);
+    logger.error({ err }, 'Get projects error');
     res.status(500).json({ error: 'Internal server error' });
   }
 };
@@ -70,7 +71,7 @@ const createProject = async (req, res) => {
 
     res.status(201).json({ project: fullProject });
   } catch (err) {
-    console.error('Create project error:', err);
+    logger.error({ err }, 'Create project error');
     res.status(500).json({ error: 'Internal server error' });
   }
 };
@@ -105,7 +106,7 @@ const getProject = async (req, res) => {
 
     res.json({ project });
   } catch (err) {
-    console.error('Get project error:', err);
+    logger.error({ err }, 'Get project error');
     res.status(500).json({ error: 'Internal server error' });
   }
 };
@@ -129,7 +130,7 @@ const updateProject = async (req, res) => {
 
     res.json({ project });
   } catch (err) {
-    console.error('Update project error:', err);
+    logger.error({ err }, 'Update project error');
     if (err.code === 'P2025') {
       return res.status(404).json({ error: 'Project not found' });
     }
@@ -145,7 +146,7 @@ const deleteProject = async (req, res) => {
 
     res.json({ message: 'Project deleted successfully' });
   } catch (err) {
-    console.error('Delete project error:', err);
+    logger.error({ err }, 'Delete project error');
     if (err.code === 'P2025') {
       return res.status(404).json({ error: 'Project not found' });
     }
@@ -210,7 +211,7 @@ const addMember = async (req, res) => {
 
     res.status(201).json({ member });
   } catch (err) {
-    console.error('Add member error:', err);
+    logger.error({ err }, 'Add member error');
     res.status(500).json({ error: 'Internal server error' });
   }
 };
@@ -253,7 +254,7 @@ const removeMember = async (req, res) => {
 
     res.json({ message: 'Member removed successfully' });
   } catch (err) {
-    console.error('Remove member error:', err);
+    logger.error({ err }, 'Remove member error');
     res.status(500).json({ error: 'Internal server error' });
   }
 };

@@ -1,4 +1,5 @@
 const prisma = require('../lib/prisma');
+const logger = require('../lib/logger');
 
 const requireRole = (...roles) => {
   return async (req, res, next) => {
@@ -44,7 +45,7 @@ const requireRole = (...roles) => {
       req.projectRole = { isOwner: false, role: membership.role };
       next();
     } catch (err) {
-      console.error('Role middleware error:', err);
+      logger.error({ err }, 'Role middleware error');
       res.status(500).json({ error: 'Internal server error' });
     }
   };

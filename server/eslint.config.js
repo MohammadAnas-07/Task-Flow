@@ -14,7 +14,9 @@ module.exports = [
     },
     rules: {
       'no-unused-vars': ['warn', { args: 'none', caughtErrors: 'none', ignoreRestSiblings: true }],
-      'no-empty': 'warn',
+      'no-empty': 'error',
+      // Server logs go through lib/logger (redaction, request IDs, Sentry), never console (O7).
+      'no-console': 'error',
       'no-useless-escape': 'warn',
       'no-useless-catch': 'warn',
       'no-prototype-builtins': 'warn',

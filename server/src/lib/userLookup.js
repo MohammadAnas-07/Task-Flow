@@ -1,5 +1,6 @@
 const validator = require('validator');
 const prisma = require('./prisma');
+const logger = require('./logger');
 
 // Canonical form for every stored or compared email: trim, Unicode NFKC, lowercase.
 const normalizeEmail = (raw) => (typeof raw === 'string' ? raw.trim().normalize('NFKC').toLowerCase() : raw);
@@ -22,7 +23,7 @@ const findEmailCandidates = async (email, select) => {
 const findUserByEmail = async (email, select) => {
   const matches = await findEmailCandidates(email, select);
   if (matches.length > 1) {
-    console.error('Email lookup matched several accounts; refusing to pick one. Run the duplicate-email report.');
+    logger.error('Email lookup matched several accounts; refusing to pick one. Run the duplicate-email report.');
     return null;
   }
   return matches[0] || null;

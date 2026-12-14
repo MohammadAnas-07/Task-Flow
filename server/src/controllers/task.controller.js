@@ -4,6 +4,7 @@ const { emitToProject, emitToUser } = require('../lib/socket');
 const { isProjectMember } = require('../lib/access');
 const { sendSlackEventNotification } = require('../services/slack.service');
 const { syncTaskToGoogleCalendar, removeGoogleCalendarTaskEvent } = require('../services/googleCalendar.service');
+const logger = require('../lib/logger');
 
 const getTasks = async (req, res) => {
   try {
@@ -66,7 +67,7 @@ const getTasks = async (req, res) => {
 
     res.json({ tasks });
   } catch (err) {
-    console.error('Get tasks error:', err);
+    logger.error({ err }, 'Get tasks error');
     res.status(500).json({ error: 'Internal server error' });
   }
 };
@@ -145,7 +146,7 @@ const createTask = async (req, res) => {
 
     res.status(201).json({ task });
   } catch (err) {
-    console.error('Create task error:', err);
+    logger.error({ err }, 'Create task error');
     res.status(500).json({ error: 'Internal server error' });
   }
 };
@@ -261,7 +262,7 @@ const updateTask = async (req, res) => {
 
     res.json({ task: updatedTask });
   } catch (err) {
-    console.error('Update task error:', err);
+    logger.error({ err }, 'Update task error');
     if (err.code === 'P2025') {
       return res.status(404).json({ error: 'Task not found' });
     }
@@ -294,7 +295,7 @@ const deleteTask = async (req, res) => {
 
     res.json({ message: 'Task deleted successfully' });
   } catch (err) {
-    console.error('Delete task error:', err);
+    logger.error({ err }, 'Delete task error');
     if (err.code === 'P2025') {
       return res.status(404).json({ error: 'Task not found' });
     }

@@ -1,4 +1,5 @@
 const { Resend } = require('resend');
+const logger = require('../lib/logger');
 
 let resend = null;
 if (process.env.RESEND_API_KEY) {
@@ -7,7 +8,7 @@ if (process.env.RESEND_API_KEY) {
 
 const sendEmail = async ({ to, subject, html }) => {
   if (!resend) {
-    console.log(`[Email Mock] To: ${to} | Subject: ${subject}`);
+    logger.info(`[Email Mock] Subject: ${subject}`);
     return;
   }
   try {
@@ -21,10 +22,10 @@ const sendEmail = async ({ to, subject, html }) => {
     });
     
     if (error) {
-      console.error('Resend API Error:', error);
+      logger.error({ err: error }, 'Resend API Error');
     }
   } catch (err) {
-    console.error('Email sending failed:', err);
+    logger.error({ err }, 'Email sending failed');
   }
 };
 

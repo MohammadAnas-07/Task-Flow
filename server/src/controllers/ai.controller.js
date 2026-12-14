@@ -1,4 +1,5 @@
 const { generateJson, AiBusyError } = require('../lib/gemini');
+const logger = require('../lib/logger');
 
 const extractTasksFromNotes = async (req, res) => {
   try {
@@ -74,11 +75,11 @@ ${notes}
     res.json({ tasks });
   } catch (err) {
     if (err instanceof AiBusyError) {
-      console.warn('Extract tasks: Gemini busy');
+      logger.warn('Extract tasks: Gemini busy');
       if (err.retryAfter) res.set('Retry-After', String(err.retryAfter));
       return res.status(503).json({ error: err.message });
     }
-    console.error('Extract tasks error:', err);
+    logger.error({ err }, 'Extract tasks error');
     res.status(500).json({ error: 'Failed to process meeting notes' });
   }
 };

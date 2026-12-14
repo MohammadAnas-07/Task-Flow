@@ -1,4 +1,5 @@
 const prisma = require('../lib/prisma');
+const logger = require('../lib/logger');
 
 const getNotifications = async (req, res) => {
   try {
@@ -12,7 +13,7 @@ const getNotifications = async (req, res) => {
 
     res.json({ notifications });
   } catch (err) {
-    console.error('Get notifications error:', err);
+    logger.error({ err }, 'Get notifications error');
     res.status(500).json({ error: 'Internal server error' });
   }
 };
@@ -29,7 +30,7 @@ const markAsRead = async (req, res) => {
 
     res.json({ success: true });
   } catch (err) {
-    console.error('Mark as read error:', err);
+    logger.error({ err }, 'Mark as read error');
     res.status(500).json({ error: 'Internal server error' });
   }
 };
@@ -45,7 +46,7 @@ const markAllAsRead = async (req, res) => {
 
     res.json({ success: true });
   } catch (err) {
-    console.error('Mark all as read error:', err);
+    logger.error({ err }, 'Mark all as read error');
     res.status(500).json({ error: 'Internal server error' });
   }
 };
@@ -64,7 +65,7 @@ const deleteNotification = async (req, res) => {
     if (err.code === 'P2025') {
       return res.status(404).json({ error: 'Notification not found' });
     }
-    console.error('Delete notification error:', err);
+    logger.error({ err }, 'Delete notification error');
     res.status(500).json({ error: 'Internal server error' });
   }
 };

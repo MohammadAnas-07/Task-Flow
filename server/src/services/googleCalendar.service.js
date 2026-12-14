@@ -1,6 +1,7 @@
 const { google } = require('googleapis');
 const prisma = require('../lib/prisma');
 const { decryptToken, encryptToken } = require('../lib/crypto');
+const logger = require('../lib/logger');
 
 const getOAuthClient = () => {
   const redirectUri = process.env.GOOGLE_REDIRECT_URI || `${process.env.SERVER_URL || 'http://localhost:5000'}/api/integrations/google-calendar/callback`;
@@ -101,7 +102,7 @@ const syncTaskToGoogleCalendar = async (task, projectId, userId) => {
             eventId: task.googleCalendarEventId,
             resource: eventResource,
           });
-          console.log(`Updated Google Calendar event ${task.googleCalendarEventId} for task ${task.id}`);
+          logger.info(`Updated Google Calendar event ${task.googleCalendarEventId} for task ${task.id}`);
         } catch (err) {
           // If event not found on calendar, create a new one
           const created = await calendar.events.insert({
@@ -125,11 +126,11 @@ const syncTaskToGoogleCalendar = async (task, projectId, userId) => {
           where: { id: task.id },
           data: { googleCalendarEventId: created.data.id },
         });
-        console.log(`Created Google Calendar event ${created.data.id} for task ${task.id}`);
+        logger.info(`Created Google Calendar event ${created.data.id} for task ${task.id}`);
       }
     }
   } catch (err) {
-    console.error('Google Calendar sync error:', err.message);
+    logger.error({ err }, 'Google Calendar sync error');
   }
 };
 
@@ -155,13 +156,13 @@ const removeGoogleCalendarTaskEvent = async (task, projectId, userId) => {
           calendarId: 'primary',
           eventId: task.googleCalendarEventId,
         });
-        console.log(`Deleted Google Calendar event ${task.googleCalendarEventId}`);
+        logger.info(`Deleted Google Calendar event ${task.googleCalendarEventId}`);
       } catch (err) {
-        console.error('Failed to delete Google Calendar event:', err.message);
+        logger.error({ err }, 'Failed to delete Google Calendar event');
       }
     }
   } catch (err) {
-    console.error('Remove Google Calendar event error:', err.message);
+    logger.error({ err }, 'Remove Google Calendar event error');
   }
 };
 

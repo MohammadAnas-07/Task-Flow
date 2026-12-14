@@ -1,6 +1,7 @@
 const Y = require('yjs');
 const prisma = require('./prisma');
 const { isProjectMember } = require('./access');
+const logger = require('./logger');
 
 // Store active Yjs documents in memory per taskId
 // Map<taskId, { doc: Y.Doc, text: Y.Text, timer: NodeJS.Timeout | null, activeUsers: Map<socketId, presence> }>
@@ -28,7 +29,7 @@ const getOrCreateDoc = async (taskId) => {
       text.insert(0, task.description);
     }
   } catch (err) {
-    console.error(`Failed to load initial task description for ${taskId}:`, err);
+    logger.error({ err }, `Failed to load initial task description for ${taskId}`);
   }
 
   const docState = {
@@ -65,9 +66,9 @@ const scheduleDebouncedSave = (taskId) => {
         where: { id: taskId },
         data: { description },
       });
-      console.log(`[Yjs] Debounced save executed for task ${taskId}`);
+      logger.info(`[Yjs] Debounced save executed for task ${taskId}`);
     } catch (err) {
-      console.error(`[Yjs] Failed to save description for task ${taskId}:`, err);
+      logger.error({ err }, `[Yjs] Failed to save description for task ${taskId}`);
     }
   }, 1500);
 };
@@ -90,10 +91,20 @@ const flushImmediate = async (taskId) => {
       where: { id: taskId },
       data: { description },
     });
-    console.log(`[Yjs] Immediate flush executed for task ${taskId}`);
+    logger.info(`[Yjs] Immediate flush executed for task ${taskId}`);
   } catch (err) {
-    console.error(`[Yjs] Failed immediate flush for task ${taskId}:`, err);
+    logger.error({ err }, `[Yjs] Failed immediate flush for task ${taskId}`);
   }
+};
+
+/**
+ * Shutdown: save every open doc once and empty the map, so later disconnect handlers find nothing to flush.
+ */
+const flushAll = async () => {
+  const taskIds = Array.from(docs.keys());
+  await Promise.all(taskIds.map((taskId) => flushImmediate(taskId)));
+  taskIds.forEach((taskId) => docs.delete(taskId));
+  return taskIds.length;
 };
 
 /**
@@ -104,9 +115,15 @@ const registerYjsSocketHandlers = (io, socket) => {
   socket.on('task:collab_join', async ({ taskId } = {}) => {
     if (!taskId) return;
 
-    const task = await prisma.task.findUnique({ where: { id: taskId }, select: { projectId: true } });
-    if (!task || !(await isProjectMember(socket.user?.userId, task.projectId))) {
-      socket.emit('error', { event: 'task:collab_join', message: 'You are not authorized to edit this task' });
+    try {
+      const task = await prisma.task.findUnique({ where: { id: taskId }, select: { projectId: true } });
+      if (!task || !(await isProjectMember(socket.user?.userId, task.projectId))) {
+        socket.emit('error', { event: 'task:collab_join', message: 'You are not authorized to edit this task' });
+        return;
+      }
+    } catch (err) {
+      logger.error({ err }, 'Collab join lookup failed');
+      socket.emit('error', { event: 'task:collab_join', message: 'Could not join the editing session' });
       return;
     }
     socket.join(`task:${taskId}`);
@@ -154,7 +171,7 @@ const registerYjsSocketHandlers = (io, socket) => {
         update: Array.from(updateUint8),
       });
     } catch (err) {
-      console.error(`[Yjs] Error applying update for task ${taskId}:`, err);
+      logger.error({ err }, `[Yjs] Error applying update for task ${taskId}`);
     }
   });
 
@@ -221,4 +238,5 @@ module.exports = {
   getOrCreateDoc,
   registerYjsSocketHandlers,
   flushImmediate,
+  flushAll,
 };

@@ -1,5 +1,6 @@
 const prisma = require('../lib/prisma');
 const { generateJson, AiBusyError } = require('../lib/gemini');
+const logger = require('../lib/logger');
 
 const getAnalyticsInsights = async (req, res) => {
   try {
@@ -98,10 +99,10 @@ Output strictly as JSON matching this exact schema:
         aiData = await generateJson({ contents: prompt });
       } catch (e) {
         if (e instanceof AiBusyError) {
-          console.warn('Analytics insights: Gemini busy');
+          logger.warn('Analytics insights: Gemini busy');
           aiError = e.message;
         } else {
-          console.error('Gemini error:', e);
+          logger.error({ err: e }, 'Gemini error');
         }
         aiData = {
           healthScore: completionRate,
@@ -142,7 +143,7 @@ Output strictly as JSON matching this exact schema:
       aiError
     });
   } catch (err) {
-    console.error('Analytics error:', err);
+    logger.error({ err }, 'Analytics error');
     res.status(500).json({ error: 'Failed to generate analytics' });
   }
 };

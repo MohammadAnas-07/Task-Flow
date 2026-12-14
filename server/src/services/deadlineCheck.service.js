@@ -1,6 +1,7 @@
 const prisma = require('../lib/prisma');
 const { notifyUser } = require('./notification.service');
 const { emitToUser } = require('../lib/socket');
+const logger = require('../lib/logger');
 
 /**
  * Checks for tasks with due dates approaching in the next 24 hours
@@ -64,7 +65,7 @@ const checkApproachingDueDates = async () => {
       }
     }
   } catch (err) {
-    console.error('Check approaching due dates error:', err);
+    logger.error({ err }, 'Check approaching due dates error');
   }
 };
 

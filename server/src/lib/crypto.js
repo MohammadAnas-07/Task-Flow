@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const logger = require('./logger');
 
 const ALGORITHM = 'aes-256-gcm';
 
@@ -44,7 +45,7 @@ const decryptToken = (encryptedData) => {
     decrypted += decipher.final('utf8');
     return decrypted;
   } catch (err) {
-    console.error('Decryption failed:', err.message);
+    logger.error({ err }, 'Decryption failed');
     return null;
   }
 };
