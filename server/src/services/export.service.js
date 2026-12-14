@@ -6,6 +6,7 @@ const pdfmake = require('pdfmake');
 const prisma = require('../lib/prisma');
 const { notifyUser } = require('./notification.service');
 const { emitToUser } = require('../lib/socket');
+const { escapeCsvCell } = require('../lib/escape');
 
 const EXPORTS_DIR = path.join(__dirname, '../../public/exports');
 
@@ -43,11 +44,16 @@ const generateCSV = (tasks) => {
     { label: 'Assignee', value: (row) => row.assignee?.name || 'Unassigned' },
     { label: 'Creator', value: (row) => row.creator?.name || 'Unknown' },
     { label: 'Due Date', value: (row) => (row.dueDate ? new Date(row.dueDate).toLocaleDateString() : 'N/A') },
-    { label: 'Tags', value: (row) => (Array.isArray(row.tags) ? row.tags.join(', ') : '') },
+    { label: 'Tags', value: (row) => (Array.isArray(row.tags) ? row.tags.map(escapeCsvCell).join(', ') : '') },
     { label: 'Created At', value: (row) => new Date(row.createdAt).toLocaleDateString() },
   ];
 
-  return parseCsv(tasks, { fields });
+  // Every value goes through escapeCsvCell so user text cannot become a spreadsheet formula.
+  const safeFields = fields.map(({ label, value }) => ({
+    label,
+    value: (row) => escapeCsvCell(typeof value === 'function' ? value(row) : row[value]),
+  }));
+  return parseCsv(tasks, { fields: safeFields });
 };
 
 /**
@@ -197,5 +203,6 @@ const processExportJob = (jobId) => {
 
 module.exports = {
   processExportJob,
+  generateCSV,
   EXPORTS_DIR,
 };
