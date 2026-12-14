@@ -2,25 +2,9 @@ const { Server } = require('socket.io');
 const jwt = require('jsonwebtoken');
 const cookie = require('cookie');
 const prisma = require('./prisma');
+const { isProjectMember } = require('./access');
 
 let io = null;
-
-// Project owners and members are authorized; everyone else is rejected
-const isProjectMember = async (userId, projectId) => {
-  const project = await prisma.project.findUnique({
-    where: { id: projectId },
-    select: { ownerId: true },
-  });
-
-  if (!project) return false;
-  if (project.ownerId === userId) return true;
-
-  const membership = await prisma.projectMember.findUnique({
-    where: { userId_projectId: { userId, projectId } },
-  });
-
-  return !!membership;
-};
 
 const initSocket = (server, allowedOrigins) => {
   io = new Server(server, {

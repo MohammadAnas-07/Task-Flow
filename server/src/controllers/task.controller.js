@@ -1,6 +1,7 @@
 const prisma = require('../lib/prisma');
 const { notifyUser, logActivity } = require('../services/notification.service');
 const { emitToProject, emitToUser } = require('../lib/socket');
+const { isProjectMember } = require('../lib/access');
 const { sendSlackEventNotification } = require('../services/slack.service');
 const { syncTaskToGoogleCalendar, removeGoogleCalendarTaskEvent } = require('../services/googleCalendar.service');
 
@@ -77,21 +78,8 @@ const createTask = async (req, res) => {
     const { title, description, priority, status, assigneeId, dueDate, tags, order } = req.body;
 
     // Verify assignee is a project member if provided
-    if (assigneeId) {
-      const assigneeMembership = await prisma.projectMember.findUnique({
-        where: { userId_projectId: { userId: assigneeId, projectId } },
-      });
-
-      if (!assigneeMembership) {
-        const project = await prisma.project.findUnique({
-          where: { id: projectId },
-          select: { ownerId: true },
-        });
-
-        if (!project || project.ownerId !== assigneeId) {
-          return res.status(400).json({ error: 'Assignee must be a project member' });
-        }
-      }
+    if (assigneeId && !(await isProjectMember(assigneeId, projectId))) {
+      return res.status(400).json({ error: 'Assignee must be a project member' });
     }
 
     const formattedTags = Array.isArray(tags) ? tags : typeof tags === 'string' ? tags.split(',').map(t => t.trim()).filter(Boolean) : [];
@@ -182,6 +170,10 @@ const updateTask = async (req, res) => {
 
     if (!isAdmin && !isAssignee) {
       return res.status(403).json({ error: 'Insufficient permissions' });
+    }
+
+    if (isAdmin && assigneeId && assigneeId !== task.assigneeId && !(await isProjectMember(assigneeId, projectId))) {
+      return res.status(400).json({ error: 'Assignee must be a project member' });
     }
 
     let updateData = {};

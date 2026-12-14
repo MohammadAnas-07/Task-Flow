@@ -3,7 +3,8 @@ const crypto = require('crypto');
 const ALGORITHM = 'aes-256-gcm';
 
 const getSecretKey = () => {
-  const secret = process.env.ENCRYPTION_SECRET || 'default_secret_32_bytes_long_key!!';
+  const secret = process.env.ENCRYPTION_SECRET;
+  if (!secret) throw new Error('ENCRYPTION_SECRET is not set');
   return crypto.createHash('sha256').update(secret).digest(); // Always 32 bytes
 };
 

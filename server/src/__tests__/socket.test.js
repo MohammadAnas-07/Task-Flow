@@ -11,7 +11,8 @@ jest.mock('../lib/prisma', () => ({
 
 const prisma = require('../lib/prisma');
 const { initSocket, emitToProject, emitToUser, emitToTask } = require('../lib/socket');
-const { registerYjsSocketHandlers } = require('../lib/yjs');
+const { registerYjsSocketHandlers, getOrCreateDoc } = require('../lib/yjs');
+const Y = require('yjs');
 
 describe('Socket.io Real-time Event Handlers', () => {
   let httpServer;
@@ -155,17 +156,46 @@ describe('Socket.io Real-time Event Handlers', () => {
     });
   });
 
-  test('should handle Yjs collab join and presence tracking', (done) => {
+  test('should let a project member join Yjs collab and track presence', (done) => {
     const taskId = 'task-collab-1';
 
-    clientSocket1.emit('task:collab_join', { taskId });
-
-    clientSocket1.on('task:presence_update', (data) => {
+    clientSocket2.once('task:presence_update', (data) => {
       expect(data.taskId).toBe(taskId);
-      expect(Array.isArray(data.users)).toBe(true);
-      expect(data.users.length).toBeGreaterThan(0);
+      expect(data.users.some((u) => u.userId === 'user-2')).toBe(true);
       done();
     });
+
+    clientSocket2.emit('task:collab_join', { taskId });
+  });
+
+  test('should refuse Yjs collab join from a non-member', (done) => {
+    const onInit = jest.fn();
+    clientSocket1.on('task:collab_init', onInit);
+    clientSocket1.emit('task:collab_join', { taskId: 'task-collab-1' });
+
+    setTimeout(() => {
+      clientSocket1.off('task:collab_init', onInit);
+      expect(onInit).not.toHaveBeenCalled();
+      done();
+    }, 300);
+  });
+
+  test('should ignore Yjs updates from a non-member', (done) => {
+    const taskId = 'task-collab-1';
+    const onUpdate = jest.fn();
+    clientSocket2.on('task:collab_update', onUpdate);
+
+    const scratch = new Y.Doc();
+    scratch.getText('description').insert(0, 'injected');
+    clientSocket1.emit('task:collab_update', { taskId, update: Array.from(Y.encodeStateAsUpdate(scratch)) });
+
+    setTimeout(async () => {
+      clientSocket2.off('task:collab_update', onUpdate);
+      expect(onUpdate).not.toHaveBeenCalled();
+      const docState = await getOrCreateDoc(taskId);
+      expect(docState.text.toString()).not.toContain('injected');
+      done();
+    }, 300);
   });
 
   test('should handle graceful reconnection without dropping events', (done) => {

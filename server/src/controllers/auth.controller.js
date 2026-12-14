@@ -2,6 +2,7 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const prisma = require('../lib/prisma');
 const axios = require('axios');
+const { createState, consumeState } = require('../lib/oauthState');
 
 const isProduction = process.env.NODE_ENV === 'production';
 
@@ -164,119 +165,158 @@ const updateProfile = async (req, res) => {
   }
 };
 
+
 // ==========================================
-// GOOGLE OAUTH
+// OAUTH LOGIN (Google / GitHub)
 // ==========================================
+const OAUTH_STATE_COOKIE = 'oauth_state';
+const oauthStateCookieOptions = {
+  httpOnly: true,
+  secure: isProduction,
+  sameSite: 'lax', // sent on the top-level redirect back from the provider
+  path: '/api/auth',
+  maxAge: 10 * 60 * 1000,
+};
+
+const loginError = (res, code) => res.redirect(`${process.env.CLIENT_URL}/login?error=${code}`);
+
+// Issues a signed state and binds it to this browser with a cookie (blocks login CSRF).
+// `?link=1` from a logged-in user marks the flow as "link this provider to my account".
+const issueLoginState = (req, res, provider) => {
+  let linkUserId;
+  if (req.query.link) {
+    try {
+      linkUserId = jwt.verify(req.cookies?.token, process.env.JWT_SECRET).userId;
+    } catch {
+      return null;
+    }
+  }
+  const { state, nonce } = createState(`login_${provider}`, linkUserId ? { linkUserId } : {});
+  res.cookie(OAUTH_STATE_COOKIE, nonce, oauthStateCookieOptions);
+  return state;
+};
+
+// Returns the state data if it is valid and was issued to this browser, else null.
+const verifyLoginState = (req, res, provider) => {
+  const data = consumeState(req.query.state, `login_${provider}`);
+  const browserNonce = req.cookies?.[OAUTH_STATE_COOKIE];
+  res.clearCookie(OAUTH_STATE_COOKIE, { ...oauthStateCookieOptions, maxAge: undefined });
+  if (!data || !browserNonce || data.nonce !== browserNonce) return null;
+  return data;
+};
+
+const googleRedirectUri = (req) =>
+  `${process.env.SERVER_URL || `${req.protocol}://${req.get('host')}`}/api/auth/google/callback`;
+
 const googleLogin = (req, res) => {
-  const baseUrl = process.env.SERVER_URL || `${req.protocol}://${req.get('host')}`;
-  const redirectUri = `${baseUrl}/api/auth/google/callback`;
-  const url = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${process.env.GOOGLE_CLIENT_ID}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&scope=profile%20email`;
+  const state = issueLoginState(req, res, 'google');
+  if (!state) return loginError(res, 'not_authenticated');
+  const url = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${process.env.GOOGLE_CLIENT_ID}&redirect_uri=${encodeURIComponent(googleRedirectUri(req))}&response_type=code&scope=profile%20email&state=${encodeURIComponent(state)}`;
   res.redirect(url);
 };
 
 const googleCallback = async (req, res) => {
-  const { code } = req.query;
-  const baseUrl = process.env.SERVER_URL || `${req.protocol}://${req.get('host')}`;
-  const redirectUri = `${baseUrl}/api/auth/google/callback`;
+  const stateData = verifyLoginState(req, res, 'google');
+  if (!stateData) return loginError(res, 'invalid_state');
 
   try {
     const { data } = await axios.post('https://oauth2.googleapis.com/token', {
       client_id: process.env.GOOGLE_CLIENT_ID,
       client_secret: process.env.GOOGLE_CLIENT_SECRET,
-      code,
-      redirect_uri: redirectUri,
+      code: req.query.code,
+      redirect_uri: googleRedirectUri(req),
       grant_type: 'authorization_code',
     });
 
-    const { access_token } = data;
-
     const profileRes = await axios.get('https://www.googleapis.com/oauth2/v2/userinfo', {
-      headers: { Authorization: `Bearer ${access_token}` },
+      headers: { Authorization: `Bearer ${data.access_token}` },
     });
-    
+
     const profile = profileRes.data;
-    await handleOAuthLogin(res, profile.email, profile.name, profile.picture, 'google', profile.id);
+    await handleOAuthLogin(res, {
+      email: profile.verified_email === true ? profile.email : null,
+      name: profile.name,
+      avatarUrl: profile.picture,
+      provider: 'google',
+      providerId: String(profile.id),
+      linkUserId: stateData.linkUserId,
+    });
   } catch (err) {
     console.error('Google Auth Error:', err.response?.data || err.message);
-    res.redirect(`${process.env.CLIENT_URL}/login?error=oauth_failed`);
+    loginError(res, 'oauth_failed');
   }
 };
 
-// ==========================================
-// GITHUB OAUTH
-// ==========================================
 const githubLogin = (req, res) => {
-  const url = `https://github.com/login/oauth/authorize?client_id=${process.env.GITHUB_CLIENT_ID}&scope=user:email`;
+  const state = issueLoginState(req, res, 'github');
+  if (!state) return loginError(res, 'not_authenticated');
+  const url = `https://github.com/login/oauth/authorize?client_id=${process.env.GITHUB_CLIENT_ID}&scope=user:email&state=${encodeURIComponent(state)}`;
   res.redirect(url);
 };
 
 const githubCallback = async (req, res) => {
-  const { code } = req.query;
+  const stateData = verifyLoginState(req, res, 'github');
+  if (!stateData) return loginError(res, 'invalid_state');
 
   try {
     const { data } = await axios.post('https://github.com/login/oauth/access_token', {
       client_id: process.env.GITHUB_CLIENT_ID,
       client_secret: process.env.GITHUB_CLIENT_SECRET,
-      code,
+      code: req.query.code,
     }, {
       headers: { Accept: 'application/json' }
     });
 
-    const access_token = data.access_token;
+    const headers = { Authorization: `Bearer ${data.access_token}` };
+    const profile = (await axios.get('https://api.github.com/user', { headers })).data;
 
-    // Get user profile
-    const profileRes = await axios.get('https://api.github.com/user', {
-      headers: { Authorization: `Bearer ${access_token}` },
+    // Email may be private in the profile; only a primary AND verified address is trusted
+    const emails = (await axios.get('https://api.github.com/user/emails', { headers })).data;
+    const primary = Array.isArray(emails) ? emails.find((e) => e.primary && e.verified) : null;
+
+    await handleOAuthLogin(res, {
+      email: primary?.email || null,
+      name: profile.name || profile.login,
+      avatarUrl: profile.avatar_url,
+      provider: 'github',
+      providerId: String(profile.id),
+      linkUserId: stateData.linkUserId,
     });
-    const profile = profileRes.data;
-
-    // Get user emails (since email might be private in profile)
-    const emailsRes = await axios.get('https://api.github.com/user/emails', {
-      headers: { Authorization: `Bearer ${access_token}` },
-    });
-    const primaryEmail = emailsRes.data.find(e => e.primary)?.email || emailsRes.data[0]?.email;
-
-    await handleOAuthLogin(res, primaryEmail, profile.name || profile.login, profile.avatar_url, 'github', String(profile.id));
   } catch (err) {
     console.error('GitHub Auth Error:', err.response?.data || err.message);
-    res.redirect(`${process.env.CLIENT_URL}/login?error=oauth_failed`);
+    loginError(res, 'oauth_failed');
   }
 };
 
-// Common handler for OAuth logic
-const handleOAuthLogin = async (res, email, name, avatarUrl, provider, providerId) => {
-  let user = await prisma.user.findUnique({ where: { email } });
+// Common handler for OAuth login. `email` must already be provider-verified (null otherwise).
+// Never links to an existing account by email: that account must log in first and link explicitly.
+const handleOAuthLogin = async (res, { email, name, avatarUrl, provider, providerId, linkUserId }) => {
+  if (!email) return loginError(res, 'email_unverified');
 
-  if (user) {
-    // Link account if it was an email user, or just update avatar
-    await prisma.user.update({
-      where: { id: user.id },
-      data: {
-        providerId,
-        avatarUrl,
-        provider: user.provider === 'email' ? provider : user.provider,
-      }
-    });
+  let user;
+
+  if (linkUserId) {
+    // shortcut: one provider per user (single provider/providerId column); add a linked-accounts table for several.
+    const owner = await prisma.user.findFirst({ where: { provider, providerId } });
+    if (owner && owner.id !== linkUserId) return loginError(res, 'account_exists');
+    user = await prisma.user.update({ where: { id: linkUserId }, data: { provider, providerId } });
   } else {
-    // Create new user
-    user = await prisma.user.create({
-      data: {
-        email,
-        name,
-        provider,
-        providerId,
-        avatarUrl,
-      }
-    });
+    user = await prisma.user.findFirst({ where: { provider, providerId } });
+
+    if (!user) {
+      // Accounts linked before this fix may carry another provider label; accept only an exact id + verified email match
+      const legacy = await prisma.user.findFirst({ where: { providerId, email } });
+      if (legacy && !legacy.password) user = legacy;
+    }
+
+    if (!user) {
+      if (await prisma.user.findUnique({ where: { email } })) return loginError(res, 'account_exists');
+      user = await prisma.user.create({ data: { email, name, provider, providerId, avatarUrl } });
+    }
   }
 
-  // Generate token
   const token = jwt.sign({ userId: user.id }, process.env.JWT_SECRET, { expiresIn: '7d' });
-  
-  // Set cookie
   res.cookie('token', token, cookieOptions);
-
-  // Redirect to dashboard with success query param
   res.redirect(`${process.env.CLIENT_URL}/dashboard?login_success=${provider}`);
 };
 

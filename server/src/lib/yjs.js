@@ -1,5 +1,6 @@
 const Y = require('yjs');
 const prisma = require('./prisma');
+const { isProjectMember } = require('./access');
 
 // Store active Yjs documents in memory per taskId
 // Map<taskId, { doc: Y.Doc, text: Y.Text, timer: NodeJS.Timeout | null, activeUsers: Map<socketId, presence> }>
@@ -100,8 +101,14 @@ const flushImmediate = async (taskId) => {
  */
 const registerYjsSocketHandlers = (io, socket) => {
   // Join collaborative editing session for a task
-  socket.on('task:collab_join', async ({ taskId }) => {
+  socket.on('task:collab_join', async ({ taskId } = {}) => {
     if (!taskId) return;
+
+    const task = await prisma.task.findUnique({ where: { id: taskId }, select: { projectId: true } });
+    if (!task || !(await isProjectMember(socket.user?.userId, task.projectId))) {
+      socket.emit('error', { event: 'task:collab_join', message: 'You are not authorized to edit this task' });
+      return;
+    }
     socket.join(`task:${taskId}`);
 
     const docState = await getOrCreateDoc(taskId);
@@ -131,8 +138,10 @@ const registerYjsSocketHandlers = (io, socket) => {
   });
 
   // Handle incoming CRDT update from client
-  socket.on('task:collab_update', async ({ taskId, update }) => {
+  socket.on('task:collab_update', async ({ taskId, update } = {}) => {
     if (!taskId || !update) return;
+    // Only sockets admitted by collab_join (membership checked there) may write
+    if (!socket.rooms.has(`task:${taskId}`)) return;
 
     const docState = docs.get(taskId) || (await getOrCreateDoc(taskId));
     try {
