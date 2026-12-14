@@ -1,0 +1,436 @@
+# COVERAGE
+
+Status of every `docs/MASTER_CHECKLIST.md` ID. Located in `docs/` (the owner's instruction overrides the checklist's "project root").
+Statuses: `DONE` (tested, with files), `NOT APPLICABLE` (with reason), `NEEDS MY DECISION` (with question), `TODO` (planned; chunk shown). "Partial" means some code exists, but nothing is DONE until it is tested against the item.
+The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
+
+**ID convention.** A, B (incl. `B18b`), C, D, F, G, H, J, K, M, N, O and P use the list number (`G3` = G item 3). E uses `E1.n`/`E2.n`, and I uses `I1.n`/`I2.n`. L is numbered 1–38 in checklist order: loading 1–6, empty 7–11, error 12–17, success 18–21, permission 22–27, interaction 28–34, data 35–38. P1–P4 are the four bullets of Section P.
+
+## Needs my decision (top)
+- `D1` `D2` `D3` `D10`: legal name, address, contact email, registration/tax number. Do any countries besides India (primary) apply, such as the EU or US? Placeholders are used until you answer.
+
+## Owner decisions (2026-12-14)
+- Tenant: Project = tenant. Workflows and integrations are scoped by `projectId`; no Workspace model.
+- TypeScript: new modules only (`server/src/modules/**`, new client feature folders), with `allowJs`. Existing JS stays as is.
+- Row-level security: not now (`B14`, `C12`). Authz stays in the app layer, with attack tests.
+- MFA: required for project admins only, optional for others (`B10`).
+- Paid plans: none. `A4` `A6` `A7` `G14` `G16` `D4` `L27` are NOT APPLICABLE (Chunk 43 stays a placeholder).
+- Error tracking: Sentry, with PII scrubbing (`B28`).
+- Analytics: GA4, loaded only after cookie consent (`O31`).
+- Users: India primary (DPDP Act 2023).
+
+## Security findings
+- The Chunk 0 audit found critical authorization and authentication gaps. They are fixed in Chunk 1 (attack test first for each).
+- Details (file:line, endpoint table with gaps) are kept out of the public repo, in the gitignored `docs/SECURITY_FINDINGS.local.md`.
+- Chunk 1 publishes the endpoint authz table here (`B5`, `O17`) once the fixes are merged.
+
+## Migration map (BLUEPRINT → real files)
+
+### Keep (unchanged)
+- `server/src/controllers/{project,comment,activity,notification,search,savedView,user}.controller.js` and their routes. Authz gets fixed in place.
+- `server/src/middleware/{auth,role,validate}.middleware.js`
+- `server/src/services/{notification,email,deadlineCheck}.service.js`
+- `server/src/lib/prisma.js`, `server/src/lib/socket.js` (adapter added in Chunk 7)
+- Prisma models: User, Project, ProjectMember, Task, Comment, Notification, Activity, SavedView
+- `client/src/**`: all pages, components, contexts. The Projects/Tasks UI is kept as is.
+
+### Refactor
+- `server/src/controllers/task.controller.js`: fire-and-forget side effects move to outbox events inside a `$transaction` (Chunk 8).
+- `server/src/services/export.service.js` + `controllers/export.controller.js`: `setImmediate` moves to a BullMQ job (Chunk 6).
+- `server/src/services/slack.service.js` → `server/src/modules/integrations/providers/slack/` (Chunk 16).
+- `server/src/services/googleCalendar.service.js` → `server/src/modules/integrations/providers/google-calendar/` (Chunk 17).
+- `server/src/controllers/integration.controller.js`: security fixes (Chunk 1); connection management later (Chunk 16).
+- `server/src/controllers/{ai,analytics}.controller.js` → onto `server/src/modules/ai/` (Chunk 21).
+- `server/src/lib/crypto.js`: config hardening (Chunk 1); key versioning (Chunk 17).
+- `server/src/lib/yjs.js`: security fixes (Chunk 1); multi-instance safety (Chunk 7).
+- `server/src/controllers/auth.controller.js`: OAuth login hardening (Chunk 1); JWT and session hardening (Chunk 3).
+- `server/src/index.js`: security fixes (Chunk 1); helmet, limits, health, shutdown; the deadline `setInterval` becomes a repeatable job.
+- `client/src/App.jsx`: route-level `React.lazy` (Chunk 13).
+
+### Create
+- `server/src/config/env.js` (1). `server/src/modules/queues/`, `server/src/worker.js`, `docker-compose.yml` (6).
+- `server/src/modules/events/` + `EventOutbox` model (8).
+- `server/src/modules/{workflows,execution,triggers,actions}/` + workflow models (9–12).
+- `server/src/modules/{integrations,webhooks,approvals,ai}/` (16–22).
+- `client/src/pages/{Workflows,WorkflowBuilder,Executions,ExecutionDetail,Integrations,ApprovalInbox}.tsx` (14–20).
+- New modules are TypeScript with `allowJs` (owner decision); `tsconfig.json` is added in Chunk 6 (server) and Chunk 13 (client).
+
+### Deprecate (only after the replacement is live and tested)
+- `Integration` model → IntegrationConnection + IntegrationCredential (expand in Chunk 16; contract in a later, separately approved step).
+- `ExportJob` in-process path (`setImmediate` in `export.service.js:123`).
+- `setInterval` deadline loop (`server/src/index.js:57`).
+
+## Checklist items
+
+### A
+
+| ID | Item | Status | Chunk |
+|---|---|---|---|
+| `A1` | /admin URL: server-side role checks | TODO. Partial: requireRole on project routes. No global admin role exists | Chunk 1 |
+| `A2` | IDOR: ownership on every read/update/delete | TODO. Gaps found in audit; details in local findings file | Chunk 1 |
+| `A3` | API key in browser | TODO | Chunk 2 |
+| `A4` | Editing the price | NOT APPLICABLE: owner decision 2026-12-14, no paid plans. Re-open (Chunk 43) if plans are sold | Chunk 43 |
+| `A5` | Ordering -1 items (number validation) | TODO | Chunk 4 |
+| `A6` | Faking a payment | NOT APPLICABLE: owner decision 2026-12-14, no paid plans. Re-open (Chunk 43) if plans are sold | Chunk 43 |
+| `A7` | Coupon/credit redeemed 100x (race) | NOT APPLICABLE: owner decision 2026-12-14, no paid plans. Re-open (Chunk 43) if plans are sold | Chunk 43 |
+| `A8` | Mass assignment at signup/profile | TODO | Chunk 3 |
+| `A9` | Guessing login/reset/invite codes | TODO | Chunk 23 |
+| `A10` | Prompt-injecting the AI | TODO. Existing Gemini features need hardening | Chunk 21 |
+| `A11` | Script in username (XSS) | TODO | Chunk 4 |
+| `A12` | Uploading a non-photo | NOT APPLICABLE now: no upload routes (no multer). Re-check in Chunk 41 | Chunk 41 |
+| `A13` | .env committed to git | TODO | Chunk 2 |
+| `A14` | Querying DB from outside | TODO | Chunk 40 |
+
+### B
+
+| ID | Item | Status | Chunk |
+|---|---|---|---|
+| `B1` | SQL injection | TODO. Prisma only; no $queryRaw found. Confirm and mark DONE | Chunk 4 |
+| `B2` | XSS | TODO | Chunk 4 |
+| `B3` | CSRF | TODO | Chunk 4 |
+| `B4` | File upload validation | NOT APPLICABLE now: no upload routes. Re-check in Chunk 41 | Chunk 41 |
+| `B5` | Object-level authz on every endpoint | TODO | Chunk 1 |
+| `B6` | Rate limiting | TODO | Chunk 4 |
+| `B7` | JWT secret, short life, refresh, revoke | TODO | Chunk 3 |
+| `B8` | API secrets server-side | TODO | Chunk 2 |
+| `B9` | Secure password hashing | TODO. Partial: bcryptjs 12 rounds (auth.controller.js). Confirm and mark DONE | Chunk 3 |
+| `B10` | MFA | TODO. Owner decision: MFA required for project admins only | Chunk 25 |
+| `B11` | Tight CORS | TODO | Chunk 4 |
+| `B12` | No auth tokens in browser storage | TODO. Partial: httpOnly cookie; no localStorage tokens found. Confirm | Chunk 3 |
+| `B13` | Server-side permissions | TODO | Chunk 1 |
+| `B14` | Row-level security | NOT APPLICABLE now: owner decision 2026-12-14, no RLS; app-layer authz + attack tests. Re-check in Chunk 41 | Chunk 41 |
+| `B15` | Webhook signatures | TODO | Chunk 18 |
+| `B16` | SSRF checks | TODO | Chunk 19 |
+| `B17` | No exposed source maps | TODO | Chunk 13 |
+| `B18` | Default credentials | TODO | Chunk 40 |
+| `B18b` | Sensitive data out of logs | TODO | Chunk 5 |
+| `B19` | Dependency audit | TODO | Chunk 2 |
+| `B20` | Server-side schema validation | TODO | Chunk 4 |
+| `B21` | Login rate limit per account+IP | TODO | Chunk 3 |
+| `B22` | Hash, never encrypt, passwords | TODO | Chunk 3 |
+| `B23` | Generic errors | TODO | Chunk 4 |
+| `B24` | Final API key scan | TODO | Chunk 2 |
+| `B25` | Automated security tests + scanner | TODO | Chunk 41 |
+| `B26` | Load test 1k/10k users | TODO | Chunk 39 |
+| `B27` | Backups + restore test | TODO | Chunk 40 |
+| `B28` | Error monitoring | TODO. Owner decision: Sentry with PII scrubbing | Chunk 5 |
+| `B29` | Disaster recovery plan | TODO | Chunk 40 |
+
+### C
+
+| ID | Item | Status | Chunk |
+|---|---|---|---|
+| `C1` | HTTP/2 Rapid Reset | TODO | Chunk 39 |
+| `C2` | Column truncation / max lengths | TODO | Chunk 4 |
+| `C3` | SAML bypass | NOT APPLICABLE: no SAML/SSO. Re-check in Chunk 41 | Chunk 41 |
+| `C4` | nOAuth email spoof | TODO | Chunk 1 |
+| `C5` | GraphQL aliases | NOT APPLICABLE: no GraphQL. Re-check in Chunk 41 | Chunk 41 |
+| `C6` | 2FA code replay | TODO | Chunk 25 |
+| `C7` | ReDoS | TODO | Chunk 4 |
+| `C8` | JWT algorithm confusion | TODO | Chunk 3 |
+| `C9` | Request smuggling | TODO | Chunk 40 |
+| `C10` | Cache poisoning | TODO | Chunk 4 |
+| `C11` | Spoofed IP header | TODO | Chunk 4 |
+| `C12` | Views bypass RLS | NOT APPLICABLE now: no RLS, no views or SECURITY DEFINER functions. Re-check in Chunk 41 | Chunk 41 |
+| `C13` | Math.random tokens | TODO. No Math.random found; add crypto source for new tokens | Chunk 3 |
+| `C14` | Timing attacks | TODO | Chunk 3 |
+| `C15` | Padding oracle | TODO | Chunk 17 |
+| `C16` | Prototype pollution | TODO | Chunk 4 |
+| `C17` | Template injection / eval | TODO. No eval/new Function found; templating rule for workflow vars | Chunk 10 |
+| `C18` | XXE | NOT APPLICABLE now: no XML parsers. Re-check in Chunk 41 | Chunk 41 |
+| `C19` | WebSocket hijack | TODO. Socket JWT + room checks exist; Yjs events lack membership check | Chunk 1 |
+| `C20` | Unicode account takeover | TODO | Chunk 4 |
+
+### D
+
+| ID | Item | Status | Chunk |
+|---|---|---|---|
+| `D1` | Privacy policy | NEEDS MY DECISION: India primary (decided). Other countries? Business details? | Chunk 26 |
+| `D2` | Terms | TODO | Chunk 26 |
+| `D3` | Cookie policy | TODO | Chunk 26 |
+| `D4` | Refund policy | NOT APPLICABLE: owner decision 2026-12-14, no paid plans. Re-open (Chunk 43) if plans are sold | Chunk 43 |
+| `D5` | Cookie/form consent | TODO | Chunk 26 |
+| `D6` | User data table + export/delete | TODO | Chunk 26 |
+| `D7` | Third-party data list | TODO | Chunk 26 |
+| `D8` | Alt text + contrast | TODO | Chunk 36 |
+| `D9` | Keyboard-friendly forms | TODO | Chunk 36 |
+| `D10` | No fake claims; business details | TODO | Chunk 26 |
+| `D11` | Asset licences + local laws | TODO | Chunk 26 |
+
+### E1
+
+| ID | Item | Status | Chunk |
+|---|---|---|---|
+| `E1.1` | Cache API responses | TODO | Chunk 38 |
+| `E1.2` | Stateless app / load balancer | TODO | Chunk 7 |
+| `E1.3` | DB indexes | TODO | Chunk 9 |
+| `E1.4` | Compress images | TODO | Chunk 38 |
+| `E1.5` | Loading skeletons | TODO | Chunk 27 |
+| `E1.6` | Cache expensive queries | TODO | Chunk 38 |
+| `E1.7` | Fix N+1 | TODO | Chunk 38 |
+| `E1.8` | Debounce inputs | TODO | Chunk 31 |
+| `E1.9` | Code splitting | TODO | Chunk 13 |
+| `E1.10` | CDN for static assets | TODO | Chunk 38 |
+| `E1.11` | Server-side caching | TODO | Chunk 38 |
+| `E1.12` | Pagination | TODO | Chunk 12 |
+| `E1.13` | Lighthouse before/after | TODO | Chunk 38 |
+| `E1.14` | Compress API payloads | TODO | Chunk 38 |
+| `E1.15` | Remove re-renders | TODO | Chunk 13 |
+| `E1.16` | Minify JS/CSS | TODO. Vite minifies by default; confirm | Chunk 13 |
+| `E1.17` | Lazy-load images/routes | TODO | Chunk 13 |
+| `E1.18` | Defer non-critical scripts | TODO | Chunk 13 |
+| `E1.19` | Remove unused deps/code | TODO | Chunk 13 |
+| `E1.20` | DB connection pooling | TODO | Chunk 9 |
+
+### E2
+
+| ID | Item | Status | Chunk |
+|---|---|---|---|
+| `E2.1` | Optimistic UI | TODO | Chunk 31 |
+| `E2.2` | Uncompressed JSON | TODO | Chunk 38 |
+| `E2.3` | Row-at-a-time DB loops | TODO | Chunk 8 |
+| `E2.4` | Single dependency bottleneck | TODO | Chunk 6 |
+| `E2.5` | Server rebuilding HTML per visitor | TODO | Chunk 38 |
+
+### F
+
+| ID | Item | Status | Chunk |
+|---|---|---|---|
+| `F1` | Spinner | TODO | Chunk 27 |
+| `F2` | Skeleton | TODO | Chunk 27 |
+| `F3` | Progress bar | TODO | Chunk 27 |
+| `F4` | Pulsing loader | TODO | Chunk 27 |
+| `F5` | Button loader | TODO | Chunk 27 |
+| `F6` | Full-screen loader | TODO | Chunk 27 |
+| `F7` | Pull-to-refresh | TODO | Chunk 27 |
+| `F8` | Infinite-scroll loader | TODO | Chunk 27 |
+
+### G
+
+| ID | Item | Status | Chunk |
+|---|---|---|---|
+| `G1` | Optimistic UI | TODO | Chunk 31 |
+| `G2` | Skeleton loaders | TODO | Chunk 27 |
+| `G3` | Command palette | TODO | Chunk 32 |
+| `G4` | Persistent sidebar | TODO. Partial: Sidebar exists | Chunk 33 |
+| `G5` | Loading/empty states | TODO | Chunk 28 |
+| `G6` | Autosave | TODO | Chunk 31 |
+| `G7` | Debouncing | TODO | Chunk 31 |
+| `G8` | Throttling | TODO | Chunk 31 |
+| `G9` | Smart form validation | TODO | Chunk 24 |
+| `G10` | Bulk actions | TODO | Chunk 32 |
+| `G11` | Reusable data table | TODO | Chunk 32 |
+| `G12` | Advanced filtering | TODO | Chunk 32 |
+| `G13` | Keyboard shortcuts | TODO | Chunk 32 |
+| `G14` | Tier indicators | NOT APPLICABLE: owner decision 2026-12-14, no paid plans. Re-open (Chunk 43) if plans are sold | Chunk 43 |
+| `G15` | Onboarding capture | TODO | Chunk 33 |
+| `G16` | Referral pages | NOT APPLICABLE: owner decision 2026-12-14, no paid plans. Re-open (Chunk 43) if plans are sold | Chunk 43 |
+| `G17` | Custom 404 | TODO. Partial: NotFound page exists | Chunk 29 |
+| `G18` | Mobile layouts | TODO | Chunk 33 |
+| `G19` | Destructive-action protection | TODO | Chunk 31 |
+| `G20` | Graceful error recovery | TODO | Chunk 29 |
+
+### H
+
+| ID | Item | Status | Chunk |
+|---|---|---|---|
+| `H1` | Empty states | TODO | Chunk 28 |
+| `H2` | Skeleton loading | TODO | Chunk 27 |
+| `H3` | Focus management | TODO | Chunk 36 |
+| `H4` | Destructive styling | TODO | Chunk 31 |
+| `H5` | Confirmation | TODO | Chunk 31 |
+| `H6` | Undo | TODO | Chunk 31 |
+| `H7` | Error recovery | TODO | Chunk 29 |
+| `H8` | Sticky navigation | TODO | Chunk 33 |
+| `H9` | Responsive typography | TODO | Chunk 36 |
+| `H10` | Visual hierarchy | TODO | Chunk 36 |
+| `H11` | Information scent | TODO | Chunk 36 |
+| `H12` | Form validation | TODO | Chunk 24 |
+| `H13` | Reduced motion | TODO | Chunk 34 |
+
+### I1
+
+| ID | Item | Status | Chunk |
+|---|---|---|---|
+| `I1.1` | Scale from 0.97 | TODO | Chunk 35 |
+| `I1.2` | Press feedback | TODO | Chunk 35 |
+| `I1.3` | Shake on error | TODO | Chunk 35 |
+| `I1.4` | Directional slides | TODO | Chunk 35 |
+| `I1.5` | Smooth height:auto | TODO | Chunk 35 |
+| `I1.6` | transform/opacity only | TODO | Chunk 35 |
+| `I1.7` | Instant theme switch | TODO | Chunk 35 |
+| `I1.8` | Tooltip skip delay | TODO | Chunk 35 |
+| `I1.9` | Velocity springs | TODO | Chunk 35 |
+| `I1.10` | Rubber banding | TODO | Chunk 35 |
+
+### I2
+
+| ID | Item | Status | Chunk |
+|---|---|---|---|
+| `I2.1` | Stagger rows | TODO | Chunk 34 |
+| `I2.2` | Dropdowns <=250ms | TODO | Chunk 34 |
+| `I2.3` | Shorter exits | TODO | Chunk 34 |
+| `I2.4` | Popovers from 0.95 | TODO | Chunk 34 |
+| `I2.5` | Squash/stretch (playful only) | TODO | Chunk 34 |
+| `I2.6` | Anticipation | TODO | Chunk 34 |
+| `I2.7` | Follow-through (playful only) | TODO | Chunk 34 |
+| `I2.8` | Arcs | TODO | Chunk 34 |
+| `I2.9` | Easing | TODO | Chunk 34 |
+| `I2.10` | No bounce on everyday UI | TODO | Chunk 34 |
+
+### J
+
+| ID | Item | Status | Chunk |
+|---|---|---|---|
+| `J1` | No red rules while typing | TODO | Chunk 24 |
+| `J2` | Strict rules, no common passwords | TODO | Chunk 24 |
+| `J3` | Honest strength feedback | TODO | Chunk 24 |
+| `J4` | Suggest a password | TODO | Chunk 24 |
+| `J5` | Outline is the meter | TODO | Chunk 24 |
+| `J6` | Sound effects | TODO | Chunk 24 |
+| `J7` | Privacy glass + character | TODO | Chunk 24 |
+| `J8` | 8 design ideas | TODO | Chunk 24 |
+
+### K
+
+| ID | Item | Status | Chunk |
+|---|---|---|---|
+| `K1` | Folder structure | TODO | Chunk 6 |
+| `K2` | Logic out of UI | TODO | Chunk 13 |
+| `K3` | Remove duplicate/dead code | TODO | Chunk 13 |
+| `K4` | Naming convention | TODO | Chunk 2 |
+| `K5` | Error handling everywhere | TODO | Chunk 5 |
+| `K6` | Validated env config | TODO | Chunk 1 |
+| `K7` | Reusable components | TODO | Chunk 32 |
+| `K8` | State management split | TODO | Chunk 13 |
+| `K9` | Docs + ARCHITECTURE | TODO. Partial: README + docs/architecture.md exist | Chunk 42 |
+| `K10` | Scalable AI structure | TODO | Chunk 21 |
+
+### L
+
+| ID | Item | Status | Chunk |
+|---|---|---|---|
+| `L1` | Initial | TODO | Chunk 28 |
+| `L2` | Loading | TODO | Chunk 28 |
+| `L3` | Progress | TODO | Chunk 28 |
+| `L4` | Skeleton | TODO | Chunk 28 |
+| `L5` | Pull to refresh | TODO | Chunk 28 |
+| `L6` | Infinite-scroll loading | TODO | Chunk 28 |
+| `L7` | Empty | TODO | Chunk 28 |
+| `L8` | First use | TODO | Chunk 28 |
+| `L9` | No search results | TODO | Chunk 28 |
+| `L10` | Offline | TODO | Chunk 28 |
+| `L11` | No notifications | TODO | Chunk 28 |
+| `L12` | Error | TODO | Chunk 29 |
+| `L13` | Form validation error | TODO | Chunk 29 |
+| `L14` | 404 | TODO. Partial: NotFound page exists | Chunk 29 |
+| `L15` | 500 | TODO | Chunk 29 |
+| `L16` | Timeout | TODO | Chunk 29 |
+| `L17` | Warning | TODO | Chunk 29 |
+| `L18` | Success | TODO | Chunk 30 |
+| `L19` | Confirmation | TODO | Chunk 30 |
+| `L20` | Toast | TODO | Chunk 30 |
+| `L21` | Undo | TODO | Chunk 30 |
+| `L22` | Permission request | TODO | Chunk 30 |
+| `L23` | Permission denied | TODO | Chunk 30 |
+| `L24` | Login required | TODO | Chunk 30 |
+| `L25` | Logged-out | TODO | Chunk 30 |
+| `L26` | Suspended | TODO | Chunk 30 |
+| `L27` | Paywall | NOT APPLICABLE: owner decision 2026-12-14, no paid plans. Re-open (Chunk 43) if plans are sold | Chunk 43 |
+| `L28` | Hover | TODO | Chunk 33 |
+| `L29` | Active | TODO | Chunk 33 |
+| `L30` | Focused | TODO | Chunk 33 |
+| `L31` | Disabled | TODO | Chunk 33 |
+| `L32` | Selected | TODO | Chunk 33 |
+| `L33` | Editing | TODO | Chunk 33 |
+| `L34` | Read-only | TODO | Chunk 33 |
+| `L35` | Partial data | TODO | Chunk 29 |
+| `L36` | Stale data | TODO | Chunk 29 |
+| `L37` | Syncing | TODO | Chunk 29 |
+| `L38` | Rate-limit | TODO | Chunk 29 |
+
+### M
+
+| ID | Item | Status | Chunk |
+|---|---|---|---|
+| `M1` | Aesthetic-usability | TODO | Chunk 37 |
+| `M2` | Proximity | TODO | Chunk 37 |
+| `M3` | Von Restorff | TODO | Chunk 37 |
+| `M4` | Zeigarnik | TODO | Chunk 37 |
+| `M5` | Tesler | TODO | Chunk 37 |
+| `M6` | Pragnanz | TODO | Chunk 37 |
+| `M7` | Serial position | TODO | Chunk 37 |
+| `M8` | Progressive disclosure | TODO | Chunk 37 |
+| `M9` | Common region | TODO | Chunk 37 |
+| `M10` | Fitts | TODO | Chunk 37 |
+| `M11` | Similarity | TODO | Chunk 37 |
+| `M12` | Recognition over recall | TODO | Chunk 37 |
+| `M13` | Pareto | TODO | Chunk 37 |
+| `M14` | Occam | TODO | Chunk 37 |
+| `M15` | Parkinson | TODO | Chunk 37 |
+| `M16` | Uniform connectedness | TODO | Chunk 37 |
+| `M17` | Active user paradox | TODO | Chunk 37 |
+| `M18` | Cognitive load | TODO | Chunk 37 |
+| `M19` | Default effect | TODO | Chunk 37 |
+| `M20` | Hick | TODO | Chunk 37 |
+
+### N
+
+| ID | Item | Status | Chunk |
+|---|---|---|---|
+| `N1` | Build/lint/type/tests pass | TODO | Chunk 42 |
+| `N2` | Security scans + attack tests | TODO | Chunk 42 |
+| `N3` | Perf before/after + load | TODO | Chunk 42 |
+| `N4` | Accessibility audit | TODO | Chunk 42 |
+| `N5` | Every ID has status | TODO | Chunk 42 |
+| `N6` | Final report | TODO | Chunk 42 |
+
+### O
+
+| ID | Item | Status | Chunk |
+|---|---|---|---|
+| `O1` | CI/CD + branch protection | TODO. Partial: ci.yml runs server tests + client build; no lint/audit/branch protection | Chunk 2 |
+| `O2` | Unit/smoke/regression tests | TODO | Chunk 42 |
+| `O3` | Multi-device test | TODO | Chunk 42 |
+| `O4` | Slow-network test | TODO | Chunk 42 |
+| `O5` | Staging env | TODO | Chunk 40 |
+| `O6` | Rollback plan (=B29) | TODO | Chunk 40 |
+| `O7` | Structured logging (=B18b) | TODO | Chunk 5 |
+| `O8` | Error tracking (=B28) | TODO | Chunk 5 |
+| `O9` | Alerting | TODO | Chunk 39 |
+| `O10` | Perf monitoring | TODO | Chunk 39 |
+| `O11` | Uptime monitoring | TODO | Chunk 5 |
+| `O12` | Spend caps | TODO | Chunk 39 |
+| `O13` | Backups (=B27) | TODO | Chunk 40 |
+| `O14` | Secrets (=A13/B24) | TODO | Chunk 2 |
+| `O15` | Rate limiting (=B6) | TODO | Chunk 4 |
+| `O16` | Dependency audit (=B19) | TODO | Chunk 2 |
+| `O17` | Auth on every endpoint | TODO | Chunk 1 |
+| `O18` | Domain + HTTPS/HSTS | TODO | Chunk 40 |
+| `O19` | SPF/DKIM/DMARC | TODO | Chunk 40 |
+| `O20` | Password reset works (=A9) | TODO | Chunk 23 |
+| `O21` | Email verification works | TODO | Chunk 23 |
+| `O22` | Account/data deletion (=D6) | TODO | Chunk 23 |
+| `O23` | SEO + AEO | TODO | Chunk 38 |
+| `O24` | OG images + favicon | TODO | Chunk 38 |
+| `O25` | Broken links + 404/500 | TODO | Chunk 38 |
+| `O26` | Images (=E1.4) | TODO | Chunk 38 |
+| `O27` | Caching | TODO | Chunk 38 |
+| `O28` | Form validation + spam | TODO | Chunk 26 |
+| `O29` | Mobile (=G18) | TODO | Chunk 33 |
+| `O30` | Contrast (=D8) | TODO | Chunk 36 |
+| `O31` | Analytics after consent | TODO. Owner decision: GA4, loaded only after consent | Chunk 26 |
+| `O32` | Conversion tracking | TODO | Chunk 26 |
+| `O33` | AI evals | TODO | Chunk 22 |
+| `O34` | Prompt-injection tests (=A10) | TODO | Chunk 21 |
+| `O35` | Model API fallback | TODO | Chunk 21 |
+| `O36` | Token limits | TODO | Chunk 21 |
+
+### P
+
+| ID | Item | Status | Chunk |
+|---|---|---|---|
+| `P1` | Name stays Task Flow | DONE: no rename; FlowForge appears only in the do-not-rename rules (grep) | Chunk 0 |
+| `P2` | Evolve, never rewrite | DONE: rule in docs/rules.md; Chunk 0 changed no app code (git diff --stat) | Chunk 0 |
+| `P3` | Follow BLUEPRINT build order | DONE: docs/phases.md follows BLUEPRINT order; verified by ID-check script | Chunk 0 |
+| `P4` | Interleave checklist via phases.md | DONE: every ID mapped to exactly one chunk; verified by ID-check script | Chunk 0 |
