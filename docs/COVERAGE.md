@@ -143,7 +143,7 @@ The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
 | `B16` | SSRF checks | TODO | Chunk 19 |
 | `B17` | No exposed source maps | TODO | Chunk 13 |
 | `B18` | Default credentials | TODO | Chunk 40 |
-| `B18b` | Sensitive data out of logs | TODO | Chunk 5 |
+| `B18b` | Sensitive data out of logs | DONE: pino redact paths + whitelisting `err` serializer + `lib/scrub.js` (emails, bearer, JWT, Slack tokens, URL creds, OAuth query params); request logs show path only, no headers; ESLint `no-console: error` in server. Tested (`observability.test.js`) | Chunk 5 |
 | `B19` | Dependency audit | Partial: `npm audit --audit-level=high` in CI. Server 0 high/critical (audit fix + overrides for `effect`, `deepmerge-ts` under prisma). Client 2 high need majors (react-router-dom 7, vite 8); client audit step non-blocking until approved | Chunk 2 |
 | `B20` | Server-side schema validation | DONE. express-validator on every body/query (type, length, range, enums, ISO dates; reject, never truncate); path segments limited to `[A-Za-z0-9._-]{0,128}`; flat query parser. `server/src/validators/`, test `validation.test.js` | Chunk 4 |
 | `B21` | Login rate limit per account+IP | DONE. Per-IP limiter on signup/login plus a per-account limiter on failed logins (5 per 15 min). Tests: `auth.test.js` | Chunk 3 |
@@ -153,7 +153,7 @@ The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
 | `B25` | Automated security tests + scanner | TODO | Chunk 41 |
 | `B26` | Load test 1k/10k users | TODO | Chunk 39 |
 | `B27` | Backups + restore test | TODO | Chunk 40 |
-| `B28` | Error monitoring | TODO. Owner decision: Sentry with PII scrubbing | Chunk 5 |
+| `B28` | Error monitoring | Partial: Sentry server (`instrument.js`) + client (`lib/sentry.js`), off when DSN unset, `sendDefaultPii: false`, `beforeSend` scrubber tested on both sides; logger reports every `error`/`fatal` with an `err`. DONE once owner sets DSNs and sees a test event | Chunk 5 |
 | `B29` | Disaster recovery plan | TODO | Chunk 40 |
 
 ### C
@@ -339,7 +339,7 @@ The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
 | `K2` | Logic out of UI | TODO | Chunk 13 |
 | `K3` | Remove duplicate/dead code | TODO | Chunk 13 |
 | `K4` | Naming convention | Partial: ESLint wired for server and client (lenient). Naming rule (`camelcase`) not enforced yet | Chunk 2 |
-| `K5` | Error handling everywhere | TODO | Chunk 5 |
+| `K5` | Error handling everywhere | Partial: process `unhandledRejection` (log + report) and `uncaughtException` (log + report + graceful exit 1); unguarded awaits in socket/Yjs join handlers now caught; ESLint `no-empty: error` in server. Client `no-empty` still warn | Chunk 5 |
 | `K6` | Validated env config | DONE. `server/src/config/env.js` fails fast at startup; no secret fallbacks. Tests: `env.test.js` | Chunk 1 |
 | `K7` | Reusable components | TODO | Chunk 32 |
 | `K8` | State management split | TODO | Chunk 13 |
@@ -435,11 +435,11 @@ The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
 | `O4` | Slow-network test | TODO | Chunk 42 |
 | `O5` | Staging env | TODO | Chunk 40 |
 | `O6` | Rollback plan (=B29) | TODO | Chunk 40 |
-| `O7` | Structured logging (=B18b) | TODO | Chunk 5 |
-| `O8` | Error tracking (=B28) | TODO | Chunk 5 |
+| `O7` | Structured logging (=B18b) | DONE: pino JSON in prod, pino-pretty in development, silent in test; pino-http request ID (`X-Request-Id`, server-generated) on every line via AsyncLocalStorage mixin. Tested | Chunk 5 |
+| `O8` | Error tracking (=B28) | Partial: see `B28` | Chunk 5 |
 | `O9` | Alerting | TODO | Chunk 39 |
 | `O10` | Perf monitoring | TODO | Chunk 39 |
-| `O11` | Uptime monitoring | TODO | Chunk 5 |
+| `O11` | Uptime monitoring | Partial: `GET /api/health` (liveness, no DB) and `GET /api/health/ready` (DB `SELECT 1`, 3s timeout, 503 when down). Tested. DONE once owner adds UptimeRobot on `/api/health` | Chunk 5 |
 | `O12` | Spend caps | TODO | Chunk 39 |
 | `O13` | Backups (=B27) | TODO | Chunk 40 |
 | `O14` | Secrets (=A13/B24) | DONE (=A13/B24). gitleaks in CI and pre-commit; full `server/.env.example` with fake values | Chunk 2 |

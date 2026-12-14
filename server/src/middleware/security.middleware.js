@@ -1,4 +1,5 @@
 const { rateLimit } = require('express-rate-limit');
+const logger = require('../lib/logger');
 
 // Exact browser origins allowed to call the API with cookies (CORS, CSRF and Socket.io share this list).
 const allowedOrigins = () => [
@@ -77,7 +78,7 @@ const errorHandler = (err, req, res, next) => {
   if (err.type === 'entity.parse.failed' || err.type === 'encoding.unsupported' || err.type === 'charset.unsupported') {
     return res.status(400).json({ error: 'Invalid request body' });
   }
-  console.error('Unhandled error:', err);
+  logger.error({ err }, 'Unhandled error');
   res.status(500).json({ error: 'Internal server error' });
 };
 

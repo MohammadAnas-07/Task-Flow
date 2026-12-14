@@ -1,4 +1,5 @@
 const prisma = require('../lib/prisma');
+const logger = require('../lib/logger');
 
 const getSavedViews = async (req, res) => {
   try {
@@ -18,7 +19,7 @@ const getSavedViews = async (req, res) => {
 
     res.json({ views });
   } catch (err) {
-    console.error('Get saved views error:', err);
+    logger.error({ err }, 'Get saved views error');
     res.status(500).json({ error: 'Internal server error' });
   }
 };
@@ -45,7 +46,7 @@ const createSavedView = async (req, res) => {
 
     res.status(201).json({ view });
   } catch (err) {
-    console.error('Create saved view error:', err);
+    logger.error({ err }, 'Create saved view error');
     res.status(500).json({ error: 'Internal server error' });
   }
 };
@@ -67,7 +68,7 @@ const deleteSavedView = async (req, res) => {
 
     res.json({ message: 'Saved view deleted' });
   } catch (err) {
-    console.error('Delete saved view error:', err);
+    logger.error({ err }, 'Delete saved view error');
     res.status(500).json({ error: 'Internal server error' });
   }
 };

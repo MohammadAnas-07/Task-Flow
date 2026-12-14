@@ -5,6 +5,7 @@ const { isProjectMember } = require('../lib/access');
 const { createState, consumeState } = require('../lib/oauthState');
 const { exchangeSlackCode } = require('../services/slack.service');
 const { getGoogleCalendarAuthUrl, exchangeGoogleCalendarCode } = require('../services/googleCalendar.service');
+const logger = require('../lib/logger');
 
 const clientUrl = () => process.env.CLIENT_URL || 'http://localhost:5173';
 
@@ -49,7 +50,7 @@ const getSlackAuthUrl = async (req, res) => {
     const url = `https://slack.com/oauth/v2/authorize?client_id=${clientId}&scope=chat:write,incoming-webhook,commands&redirect_uri=${encodeURIComponent(redirectUri)}&state=${encodeURIComponent(state)}`;
     res.json({ url });
   } catch (err) {
-    console.error('Get Slack Auth URL error:', err);
+    logger.error({ err }, 'Get Slack Auth URL error');
     res.status(500).json({ error: 'Failed to generate Slack authorization URL' });
   }
 };
@@ -78,7 +79,7 @@ const handleSlackCallback = async (req, res) => {
 
     res.redirect(`${clientUrl()}/projects/${projectId}?integration_success=slack`);
   } catch (err) {
-    console.error('Slack OAuth callback error:', err);
+    logger.error({ err }, 'Slack OAuth callback error');
     res.redirect(`${clientUrl()}/projects?integration_error=slack`);
   }
 };
@@ -95,7 +96,7 @@ const getGoogleCalendarAuth = async (req, res) => {
     const url = getGoogleCalendarAuthUrl(state);
     res.json({ url });
   } catch (err) {
-    console.error('Get Google Calendar Auth URL error:', err);
+    logger.error({ err }, 'Get Google Calendar Auth URL error');
     res.status(500).json({ error: 'Failed to generate Google Calendar auth URL' });
   }
 };
@@ -122,7 +123,7 @@ const handleGoogleCalendarCallback = async (req, res) => {
 
     res.redirect(`${clientUrl()}/projects/${projectId}?integration_success=google_calendar`);
   } catch (err) {
-    console.error('Google Calendar callback error:', err);
+    logger.error({ err }, 'Google Calendar callback error');
     res.redirect(`${clientUrl()}/projects?integration_error=google_calendar`);
   }
 };
@@ -152,7 +153,7 @@ const getProjectIntegrations = async (req, res) => {
 
     res.json({ integrations });
   } catch (err) {
-    console.error('Get project integrations error:', err);
+    logger.error({ err }, 'Get project integrations error');
     res.status(500).json({ error: 'Internal server error' });
   }
 };
@@ -184,7 +185,7 @@ const updateIntegrationEvents = async (req, res) => {
 
     res.json({ integration: updated });
   } catch (err) {
-    console.error('Update integration events error:', err);
+    logger.error({ err }, 'Update integration events error');
     res.status(500).json({ error: 'Internal server error' });
   }
 };
@@ -206,7 +207,7 @@ const deleteIntegration = async (req, res) => {
 
     res.json({ message: 'Integration disconnected' });
   } catch (err) {
-    console.error('Delete integration error:', err);
+    logger.error({ err }, 'Delete integration error');
     res.status(500).json({ error: 'Internal server error' });
   }
 };

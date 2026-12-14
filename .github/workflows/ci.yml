@@ -69,6 +69,7 @@ jobs:
 
       - run: npm ci
       - run: npm run lint
+      - run: npm test
       - run: npm run build
       - name: Audit dependencies (high+)
         # Non-blocking until the owner approves the majors that fix the remaining highs:

@@ -2,6 +2,7 @@ const axios = require('axios');
 const prisma = require('../lib/prisma');
 const { decryptToken } = require('../lib/crypto');
 const { escapeSlack } = require('../lib/escape');
+const logger = require('../lib/logger');
 
 /**
  * Exchange OAuth code for Slack tokens
@@ -95,7 +96,7 @@ const sendSlackEventNotification = async ({ projectId, eventType, title, message
       }
     }
   } catch (err) {
-    console.error('Failed to send Slack event notification:', err.message);
+    logger.error({ err }, 'Failed to send Slack event notification');
   }
 };
 

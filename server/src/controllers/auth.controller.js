@@ -5,6 +5,7 @@ const { createState, consumeState, safeEqual } = require('../lib/oauthState');
 const { signToken, verifyToken, TOKEN_TTL_SECONDS } = require('../lib/token');
 const { disconnectUserSockets } = require('../lib/socket');
 const { normalizeEmail, findUserByEmail, isEmailTaken } = require('../lib/userLookup');
+const logger = require('../lib/logger');
 
 const isProduction = process.env.NODE_ENV === 'production';
 
@@ -45,7 +46,7 @@ const signup = async (req, res) => {
 
     res.status(201).json({ user: publicUser });
   } catch (err) {
-    console.error('SIGNUP ERROR:', { message: err.message, stack: err.stack });
+    logger.error({ err }, 'Signup error');
     res.status(500).json({ error: 'Internal server error' });
   }
 };
@@ -71,7 +72,7 @@ const login = async (req, res) => {
     const { password: _, tokenVersion: _tv, providerId: _pid, ...publicUser } = user;
     res.json({ user: publicUser });
   } catch (err) {
-    console.error('LOGIN ERROR:', { message: err.message, stack: err.stack });
+    logger.error({ err }, 'Login error');
     res.status(500).json({ error: 'Internal server error' });
   }
 };
@@ -91,7 +92,7 @@ const logout = async (req, res) => {
     });
     res.json({ message: 'Logged out successfully' });
   } catch (err) {
-    console.error('Logout error:', err);
+    logger.error({ err }, 'Logout error');
     res.status(500).json({ error: 'Internal server error' });
   }
 };
@@ -122,10 +123,7 @@ const me = async (req, res) => {
 
     res.json({ user });
   } catch (err) {
-    console.error('ME AUTH ERROR:', {
-      message: err.message,
-      userId: req.user?.userId
-    });
+    logger.error({ err, userId: req.user?.userId }, 'Me auth error');
     res.status(500).json({ error: 'Internal server error' });
   }
 };
@@ -155,7 +153,7 @@ const updateProfile = async (req, res) => {
 
     res.json({ user });
   } catch (err) {
-    console.error('UPDATE PROFILE ERROR:', err);
+    logger.error({ err }, 'UPDATE PROFILE ERROR');
     res.status(500).json({ error: 'Internal server error' });
   }
 };
@@ -205,7 +203,7 @@ const googleLogin = async (req, res) => {
   try {
     state = await issueLoginState(req, res, 'google');
   } catch (err) {
-    console.error('google login start error:', err.message);
+    logger.error({ err }, 'google login start error');
     return loginError(res, 'oauth_failed');
   }
   if (!state) return loginError(res, 'not_authenticated');
@@ -240,7 +238,7 @@ const googleCallback = async (req, res) => {
       linkUserId: stateData.linkUserId,
     });
   } catch (err) {
-    console.error('Google Auth Error:', err.response?.data || err.message);
+    logger.error({ err }, 'Google Auth Error');
     loginError(res, 'oauth_failed');
   }
 };
@@ -250,7 +248,7 @@ const githubLogin = async (req, res) => {
   try {
     state = await issueLoginState(req, res, 'github');
   } catch (err) {
-    console.error('github login start error:', err.message);
+    logger.error({ err }, 'github login start error');
     return loginError(res, 'oauth_failed');
   }
   if (!state) return loginError(res, 'not_authenticated');
@@ -287,7 +285,7 @@ const githubCallback = async (req, res) => {
       linkUserId: stateData.linkUserId,
     });
   } catch (err) {
-    console.error('GitHub Auth Error:', err.response?.data || err.message);
+    logger.error({ err }, 'GitHub Auth Error');
     loginError(res, 'oauth_failed');
   }
 };

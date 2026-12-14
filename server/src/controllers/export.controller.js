@@ -2,6 +2,7 @@ const path = require('path');
 const fs = require('fs');
 const prisma = require('../lib/prisma');
 const { processExportJob, EXPORTS_DIR } = require('../services/export.service');
+const logger = require('../lib/logger');
 
 const createExport = async (req, res) => {
   try {
@@ -31,7 +32,7 @@ const createExport = async (req, res) => {
       job,
     });
   } catch (err) {
-    console.error('Create export job error:', err);
+    logger.error({ err }, 'Create export job error');
     res.status(500).json({ error: 'Internal server error' });
   }
 };
@@ -65,7 +66,7 @@ const downloadExport = async (req, res) => {
 
     res.download(filePath, job.fileName);
   } catch (err) {
-    console.error('Download export error:', err);
+    logger.error({ err }, 'Download export error');
     res.status(500).json({ error: 'Internal server error' });
   }
 };

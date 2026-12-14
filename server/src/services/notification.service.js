@@ -1,5 +1,6 @@
 const prisma = require('../lib/prisma');
 const { sendEmail } = require('./email.service');
+const logger = require('../lib/logger');
 
 const notifyUser = async ({ userId, type, title, message, emailHtml }) => {
   try {
@@ -25,7 +26,7 @@ const notifyUser = async ({ userId, type, title, message, emailHtml }) => {
       }
     }
   } catch (err) {
-    console.error('Failed to notify user:', err);
+    logger.error({ err }, 'Failed to notify user');
   }
 };
 
@@ -40,7 +41,7 @@ const logActivity = async ({ projectId, userId, action, details }) => {
       }
     });
   } catch (err) {
-    console.error('Failed to log activity:', err);
+    logger.error({ err }, 'Failed to log activity');
   }
 };
 

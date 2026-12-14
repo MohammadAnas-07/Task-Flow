@@ -1,4 +1,5 @@
 const prisma = require('../lib/prisma');
+const logger = require('../lib/logger');
 
 const globalSearch = async (req, res) => {
   try {
@@ -72,7 +73,7 @@ const globalSearch = async (req, res) => {
 
     res.json({ projects, tasks, members });
   } catch (err) {
-    console.error('Search error:', err);
+    logger.error({ err }, 'Search error');
     res.status(500).json({ error: 'Internal server error' });
   }
 };

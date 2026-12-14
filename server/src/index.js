@@ -1,5 +1,6 @@
 require('dotenv').config();
 require('./config/env').validateEnv();
+const Sentry = require('./instrument');
 const http = require('http');
 const express = require('express');
 const cors = require('cors');
@@ -7,7 +8,9 @@ const helmet = require('helmet');
 const cookieParser = require('cookie-parser');
 
 const { initSocket } = require('./lib/socket');
-const { registerYjsSocketHandlers } = require('./lib/yjs');
+const { registerYjsSocketHandlers, flushAll } = require('./lib/yjs');
+const prisma = require('./lib/prisma');
+const { createShutdown } = require('./lib/shutdown');
 const { checkApproachingDueDates } = require('./services/deadlineCheck.service');
 
 const authRoutes = require('./routes/auth.routes');
@@ -23,6 +26,10 @@ const commentRoutes = require('./routes/comment.routes');
 const savedViewRoutes = require('./routes/savedView.routes');
 const integrationRoutes = require('./routes/integration.routes');
 const exportRoutes = require('./routes/export.routes');
+const healthRoutes = require('./routes/health.routes');
+const logger = require('./lib/logger');
+
+const { requestLogger, withRequestContext } = logger;
 const {
   allowedOrigins: getAllowedOrigins, requireAllowedOrigin, rejectUnsafeInput, noStore, limits, errorHandler,
 } = require('./middleware/security.middleware');
@@ -36,9 +43,12 @@ app.set('trust proxy', 1);
 app.set('query parser', 'simple');
 app.disable('x-powered-by');
 
+// First, so every later log line (including rejected requests) carries the request ID.
+app.use(requestLogger, withRequestContext);
+
 const allowedOrigins = getAllowedOrigins();
 
-console.log(`CORS origins allowed: ${allowedOrigins.join(', ') || 'none (defaulting to same-origin only)'}`);
+logger.info(`CORS origins allowed: ${allowedOrigins.join(', ') || 'none (defaulting to same-origin only)'}`);
 
 // JSON API only: deny every resource type and framing.
 app.use(helmet({
@@ -85,10 +95,7 @@ app.get('/', (req, res) => {
   res.json({ status: 'active', message: 'Team Task Manager API is running' });
 });
 
-// Liveness probe for uptime pings (keep-alive workflow). No DB call, so it stays cheap.
-app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok' });
-});
+app.use('/api/health', healthRoutes);
 
 // 404 handler
 app.use((req, res) => {
@@ -111,7 +118,25 @@ if (require.main === module) {
   checkApproachingDueDates();
 
   server.listen(PORT, '0.0.0.0', () => {
-    console.log(`Server running with Socket.io on port ${PORT}`);
+    logger.info(`Server running with Socket.io on port ${PORT}`);
+  });
+
+  const shutdown = createShutdown({
+    server, io, prisma, flushAll, logger,
+    flushReports: () => Sentry.close(2000),
+    exit: (code) => process.exit(code),
+  });
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
+
+  // Log and report, keep serving: most rejections come from fire-and-forget side effects (notifications, sync).
+  process.on('unhandledRejection', (reason) => {
+    logger.error({ err: reason instanceof Error ? reason : new Error(String(reason)) }, 'Unhandled promise rejection');
+  });
+  // Process state is unknown after an uncaught exception: report, then shut down cleanly with code 1.
+  process.on('uncaughtException', (err) => {
+    logger.fatal({ err }, 'Uncaught exception');
+    shutdown('uncaughtException', 1);
   });
 }
 

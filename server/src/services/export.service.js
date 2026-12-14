@@ -7,6 +7,7 @@ const prisma = require('../lib/prisma');
 const { notifyUser } = require('./notification.service');
 const { emitToUser } = require('../lib/socket');
 const { escapeCsvCell } = require('../lib/escape');
+const logger = require('../lib/logger');
 
 const EXPORTS_DIR = path.join(__dirname, '../../public/exports');
 
@@ -187,9 +188,9 @@ const processExportJob = (jobId) => {
         exportJob: completedJob,
       });
 
-      console.log(`[ExportJob] Completed export ${jobId} -> ${fileName}`);
+      logger.info(`[ExportJob] Completed export ${jobId} -> ${fileName}`);
     } catch (err) {
-      console.error(`[ExportJob] Failed export ${jobId}:`, err);
+      logger.error({ err }, `[ExportJob] Failed export ${jobId}`);
       await prisma.exportJob.update({
         where: { id: jobId },
         data: {
