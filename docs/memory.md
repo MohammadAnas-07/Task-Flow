@@ -2,8 +2,18 @@
 
 Update at the end of every chunk. Newest first.
 
-## Current state (2026-12-14, after Chunk 1)
-- Branch `chunk-1-authz`: critical authz/auth fixes. Draft PR to `main`, not merged.
+## Current state (2026-12-14, after Chunk 2)
+- Branch `chunk-2-ci-hygiene`: lint, audit, gitleaks, env example, keep-alive. Draft PR to `main`, not merged. Chunk 1 is merged.
+- Server `npm test`: 8 suites / 60 tests pass. `npm run lint` in server and client: 0 errors (warnings only: server 4, client 22).
+- ESLint 9 flat config (`eslint.config.js` in each package). ESLint 10 not used: eslint-plugin-react supports up to 9. Lenient: likely bugs error, style warn.
+- CI jobs: Server tests (lint, test, audit blocking), Client build (lint, build, audit non-blocking), Secret scan (gitleaks 8.30.1, full history, checksum-verified binary).
+- Server `package.json` `overrides` pin `effect` ^3.22.6 and `deepmerge-ts` ^8.0.2: prisma 6.19.3 (latest 6.x) pins vulnerable versions. Remove when prisma ships a fix or on the prisma 7 upgrade.
+- Client audit: 2 high left (react-router-dom 6 to 7, vite 5 to 8). Both majors wait for owner approval; then make the client audit step blocking.
+- Pre-commit hook: `.githooks/pre-commit` runs gitleaks on staged changes. Enable per clone: `git config core.hooksPath .githooks`. Fails if gitleaks is not on PATH.
+- Health: `GET /api/health` (no auth, no DB). Keep-alive pings it.
+
+## Previous state (after Chunk 1)
+- Branch `chunk-1-authz`: critical authz/auth fixes. Merged (PR #21).
 - Server `npm test`: 6 suites / 54 tests pass. Client `npm run build` OK; one JS chunk 1.18 MB (353 kB gzip). No lint configured yet (Chunk 2).
 - CI (`.github/workflows/ci.yml`) runs only on PRs/pushes to `main`.
 - Chunk 1 fixed the critical findings and published the endpoint authz table in `docs/COVERAGE.md`. Non-critical findings stay in the gitignored `docs/SECURITY_FINDINGS.local.md`. Never commit file:line vulnerability details before the fix ships.
@@ -40,4 +50,6 @@ Update at the end of every chunk. Newest first.
 ## Gotchas
 - Tests get env from `server/jest.setup.js`; modules that validate env at load need it.
 - Export files are served only through `GET /api/exports/download/:fileName`; `server/public` is no longer served statically.
-- Keep-alive pings `/` on Render every 14 minutes; the health route does not check the DB.
+- Keep-alive pings `/api/health` on Render every 14 minutes; the health route does not check the DB.
+- Local npm on this machine uses allow-scripts; `npm ci` warns that install scripts were skipped. Run `npx prisma generate` in `server/` if the client is stale.
+- `server/.env.example` on `main` before Chunk 2 held a tool placeholder string, not variable names. Chunk 2 rewrote it.
