@@ -2,7 +2,18 @@
 
 Update at the end of every chunk. Newest first.
 
-## Current state (2026-12-14, after Chunk 2)
+## Current state (2026-12-14, after Chunk 3)
+- Branch `chunk-3-auth`: auth and session hardening. Draft PR to `main`, not merged. Chunk 2 is merged.
+- Server `npm test`: 11 suites; locally 80 pass + 6 DB tests skipped; CI runs all with Postgres.
+- All JWT signing/verifying goes through `server/src/lib/token.js` (HS256, `iss` task-flow-api, `aud` task-flow-web, `tv` claim, 1-day life). Verify does one DB read for `User.tokenVersion`.
+- `User.tokenVersion Int @default(0)` (additive). Logout bumps it (all devices) and disconnects that user's sockets. Any future password change/reset endpoint must bump it too.
+- Prod DB needs the column before the new code deploys: preview with `prisma migrate diff --from-url ... --to-schema-datamodel prisma/schema.prisma --script` (expect one `ADD COLUMN`), then `prisma db push` (never `--accept-data-loss`). Old code ignores the column, so rollback is a code redeploy.
+- The deploy logs everyone out once (old tokens have no `iss`/`aud`/`tv`).
+- Login: dummy bcrypt compare for unknown/OAuth-only accounts, one generic 401 body, cost-12 rehash on login. Per-account limiter: 5 failed logins / 15 min per normalized email (in-memory store; anyone can lock a known email for one window).
+- Signup still returns 409 for a taken email (account enumeration). A real fix needs email verification; owner decision.
+- `safeEqual` in `lib/oauthState.js` is the constant-time compare helper. Server ESLint bans `Math.random` (error).
+
+## Previous state (after Chunk 2)
 - Branch `chunk-2-ci-hygiene`: lint, audit, gitleaks, env example, keep-alive. Merged (PR #23). Chunk 1 is merged.
 - Server `npm test`: 8 suites / 60 tests pass. `npm run lint` in server and client: 0 errors (warnings only: server 4, client 22).
 - ESLint 9 flat config (`eslint.config.js` in each package). ESLint 10 not used: eslint-plugin-react supports up to 9. Lenient: likely bugs error, style warn.
