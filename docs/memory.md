@@ -4,7 +4,7 @@ Update at the end of every chunk. Newest first.
 
 ## Current state (2026-12-14, after Chunk 3)
 - Branch `chunk-3-auth`: auth and session hardening. Draft PR to `main`, not merged. Chunk 2 is merged.
-- Server `npm test`: 11 suites; locally 80 pass + 6 DB tests skipped; CI runs all with Postgres.
+- Server `npm test`: 11 suites; locally 81 pass + 6 DB tests skipped; CI runs all with Postgres.
 - All JWT signing/verifying goes through `server/src/lib/token.js` (HS256, `iss` task-flow-api, `aud` task-flow-web, `tv` claim, 1-day life). Verify does one DB read for `User.tokenVersion`.
 - `User.tokenVersion Int @default(0)` (additive). Logout bumps it (all devices) and disconnects that user's sockets. Any future password change/reset endpoint must bump it too.
 - Prod DB needs the column before the new code deploys: preview with `prisma migrate diff --from-url ... --to-schema-datamodel prisma/schema.prisma --script` (expect one `ADD COLUMN`), then `prisma db push` (never `--accept-data-loss`). Old code ignores the column, so rollback is a code redeploy.
