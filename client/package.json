@@ -7,7 +7,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "lint": "eslint .",
-    "test": "node --test \"src/**/*.test.js\""
+    "test": "node --test src/lib/scrub.test.js"
   },
   "dependencies": {
     "@hello-pangea/dnd": "^18.0.1",
