@@ -157,7 +157,7 @@ describe('Login enumeration and timing (B21, C14)', () => {
       expect(r.status).toBe(401);
       expect(r.body).toEqual(results[0].body);
     }
-  });
+  }, 30000); // cost-12 bcryptjs compares are slow when every suite runs in parallel
 
   it('runs one bcrypt compare even when the user does not exist', async () => {
     const spy = jest.spyOn(bcrypt, 'compare');
@@ -165,7 +165,7 @@ describe('Login enumeration and timing (B21, C14)', () => {
     await login('oauth@example.com', PASSWORD);
     expect(spy).toHaveBeenCalledTimes(2);
     spy.mockRestore();
-  });
+  }, 30000);
 
   it('locks one account after 5 failures, even from different IPs', async () => {
     for (let i = 0; i < 5; i++) {
