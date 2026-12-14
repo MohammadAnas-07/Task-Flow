@@ -126,7 +126,7 @@ The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
 | ID | Item | Status | Chunk |
 |---|---|---|---|
 | `B1` | SQL injection | DONE. Prisma query builder only; ESLint bans `$queryRaw`/`$executeRaw`(`Unsafe`) (`server/eslint.config.js`). Query values must be strings, nested filters rejected (`security.test.js`) | Chunk 4 |
-| `B2` | XSS | DONE. Client grep clean (no `dangerouslySetInnerHTML`/`innerHTML`/`eval`); API CSP `default-src 'none'`; client CSP in `client/vercel.json` (Report-Only, see memory.md); email HTML escaped. Tests `security.test.js`, `outputSafety.test.js` | Chunk 4 |
+| `B2` | XSS | DONE. Client grep clean (no `dangerouslySetInnerHTML`/`innerHTML`/`eval`); API CSP `default-src 'none'`; client CSP in `client/vercel.json` (Report-Only, see memory.md); email HTML, Slack mrkdwn and CSV formula cells escaped (`lib/escape.js`). Tests `security.test.js`, `outputSafety.test.js` | Chunk 4 |
 | `B3` | CSRF | DONE. Every non-GET/HEAD/OPTIONS request (incl. logout) needs an allow-listed Origin, else Referer origin; exact match. Socket.io handshake checks Origin too. OAuth callbacks stay GET + signed state. `middleware/security.middleware.js`, `lib/socket.js`, tests `security.test.js`, `socket.test.js` | Chunk 4 |
 | `B4` | File upload validation | NOT APPLICABLE now: no upload routes. Re-check in Chunk 41 | Chunk 41 |
 | `B5` | Object-level authz on every endpoint | DONE. Endpoint authz table above. Tests: `authz.test.js`, `socket.test.js`, `export.test.js` | Chunk 1 |
@@ -166,11 +166,11 @@ The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
 | `C4` | nOAuth email spoof | DONE. Provider-verified email required; match by provider id; no silent link by email; signed state bound to browser. Tests: `oauthLogin.test.js` | Chunk 1 |
 | `C5` | GraphQL aliases | NOT APPLICABLE: no GraphQL. Re-check in Chunk 41 | Chunk 41 |
 | `C6` | 2FA code replay | TODO | Chunk 25 |
-| `C7` | ReDoS | DONE. All regexes reviewed: single character classes or anchored, no nested quantifiers; inputs length-capped (`.bail()`) before `isEmail`/regex checks; JSON body 100kb | Chunk 4 |
+| `C7` | ReDoS | DONE. All regexes reviewed: single character classes or anchored, no nested quantifiers; inputs length-capped (`.bail()`) before `isEmail`/regex checks; JSON body 100kb. Test `validation.test.js` (over-long email/query rejected) | Chunk 4 |
 | `C8` | JWT algorithm confusion | DONE. `server/src/lib/token.js` pins HS256 on sign and verify and checks `iss`/`aud`; all JWT use goes through it. Tests: `auth.test.js` (JWT hardening) | Chunk 3 |
 | `C9` | Request smuggling | TODO | Chunk 40 |
 | `C10` | Cache poisoning | DONE. `Cache-Control: private, no-store` on all `/api` responses. Test `security.test.js` | Chunk 4 |
-| `C11` | Spoofed IP header | DONE. `trust proxy` = 1 (Render's one proxy); limiter keys on `req.ip`, so client-added X-Forwarded-For entries are ignored. Slack mrkdwn escaped (`lib/escape.js`). Tests `security.test.js`, `outputSafety.test.js` | Chunk 4 |
+| `C11` | Spoofed IP header | DONE. `trust proxy` = 1 (Render's one proxy); limiter keys on `req.ip`, so client-added X-Forwarded-For entries are ignored. Test `security.test.js` | Chunk 4 |
 | `C12` | Views bypass RLS | NOT APPLICABLE now: no RLS, no views or SECURITY DEFINER functions. Re-check in Chunk 41 | Chunk 41 |
 | `C13` | Math.random tokens | DONE. No `Math.random` in app code; server ESLint rule `no-restricted-properties` makes it an error | Chunk 3 |
 | `C14` | Timing attacks | DONE. Uniform login path (dummy bcrypt compare, identical error); constant-time compare for OAuth state MACs and nonces (`safeEqual`). Tests: `auth.test.js` | Chunk 3 |
@@ -179,7 +179,7 @@ The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
 | `C17` | Template injection / eval | TODO. No eval/new Function found; templating rule for workflow vars | Chunk 10 |
 | `C18` | XXE | NOT APPLICABLE now: no XML parsers. Re-check in Chunk 41 | Chunk 41 |
 | `C19` | WebSocket hijack | DONE. Socket JWT; project membership on room and collab join; collab writes only from admitted sockets. Tests: `socket.test.js` | Chunk 1 |
-| `C20` | Unicode account takeover | DONE. One normaliser (trim + NFKC + lowercase, `lib/userLookup.js`) for signup, login, OAuth, add-member, account limiter; legacy-form fallback refuses ambiguous matches. Tests `emailNormalization.test.js`, `userLookup.db.test.js` | Chunk 4 |
+| `C20` | Unicode account takeover | DONE. One normaliser (trim + NFKC + lowercase, `lib/userLookup.js`) for signup, login, OAuth, add-member, account limiter; legacy-form fallback refuses ambiguous matches; signup/OAuth treat an ambiguous email as taken. Tests `emailNormalization.test.js`, `userLookup.db.test.js` | Chunk 4 |
 
 ### D
 

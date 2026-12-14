@@ -30,7 +30,7 @@ beforeEach(() => {
   prisma.user.findUnique.mockResolvedValue({ tokenVersion: 0 });
 });
 
-describe('generic error responses (B20)', () => {
+describe('generic error responses (B23)', () => {
   it.each(['slack', 'google-calendar'])('%s authorize hides internal error text', async (provider) => {
     prisma.project.findUnique.mockRejectedValue(new Error(SECRET_DETAIL));
     const res = await withEnv({ SLACK_CLIENT_ID: 'slack-id', GOOGLE_CLIENT_ID: 'g-id', GOOGLE_CLIENT_SECRET: 'g-secret' }, () =>

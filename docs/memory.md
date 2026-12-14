@@ -4,12 +4,12 @@ Update at the end of every chunk. Newest first.
 
 ## Current state (2026-12-14, after Chunk 4)
 - Branch `chunk-4-input-headers`: input validation, headers, CSRF, rate limits. Draft PR to `main`, not merged. Chunk 3 is merged (PR #25).
-- Server `npm test`: 16 suites / 187 tests with `RUN_DB_TESTS=1` (locally without a DB, 3 DB suites skip).
+- Server `npm test`: 17 suites / 189 tests with `RUN_DB_TESTS=1` (locally without a DB, 3 DB suites skip).
 - `server/src/middleware/security.middleware.js` owns: the origin allow-list (`CLIENT_URL`, plus `http://localhost:5173` outside production), the CSRF Origin/Referer check on every non-GET/HEAD/OPTIONS request, the prototype-key/query-shape/path-segment guard, `no-store` on `/api`, the rate limiters and the generic error handler. Socket.io uses the same list in `allowRequest`.
 - `trust proxy` stays 1 (Render). Express query parser is `simple` (no nested objects). JSON body limit 100kb; no urlencoded parser (nothing uses forms).
 - Rate limits (per IP, in-memory, reset on restart and not shared across instances): `/api` 600 / 5 min, search 60 / min, AI 10, export create 10, OAuth start/callback 20 per 15 min, plus the Chunk 3 login/signup limits.
 - Validation: express-validator chains in `server/src/validators/` (`common.js` helpers). Reject, never truncate. Signup password max 72 UTF-8 bytes (bcrypt limit); login allows up to 1024 chars so older accounts still log in.
-- Emails: `lib/userLookup.js` `normalizeEmail` (trim, NFKC, lowercase) and `findUserByEmail` (exact match, then case-insensitive and the old Gmail-dot/plus-stripped form; more than one match returns null and logs). Used by signup, login, OAuth, add-member. No schema change. Names are not lowercased.
+- Emails: `lib/userLookup.js` `normalizeEmail` (trim, NFKC, lowercase) and `findUserByEmail` (exact match, then case-insensitive and the old express-validator `normalizeEmail()` default form; more than one match returns null and logs `Email lookup matched several accounts`). `isEmailTaken` blocks signup/OAuth account creation when any candidate exists. Used by signup, login, OAuth, add-member. No schema change. Names are not lowercased.
 - Output escaping: `lib/escape.js` (HTML for emails, Slack mrkdwn, CSV formula prefix). PDF via pdfmake renders plain text.
 - Client headers live in `client/vercel.json`. CSP is `Content-Security-Policy-Report-Only` with `connect-src https://*.onrender.com wss://*.onrender.com`; switch to enforcing and pin the exact Render host once the owner confirms it. A local smoke with the same CSP enforced (API host swapped to localhost) had zero violations.
 - Known client bug (pre-existing, not Chunk 4): `SocketContext.jsx` calls `toast.info`, which react-hot-toast does not have, so `task_updated`/`comment_added` toasts throw.

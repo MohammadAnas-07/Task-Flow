@@ -4,7 +4,7 @@ const axios = require('axios');
 const { createState, consumeState, safeEqual } = require('../lib/oauthState');
 const { signToken, verifyToken, TOKEN_TTL_SECONDS } = require('../lib/token');
 const { disconnectUserSockets } = require('../lib/socket');
-const { normalizeEmail, findUserByEmail } = require('../lib/userLookup');
+const { normalizeEmail, findUserByEmail, isEmailTaken } = require('../lib/userLookup');
 
 const isProduction = process.env.NODE_ENV === 'production';
 
@@ -26,7 +26,7 @@ const signup = async (req, res) => {
     const { name, email, password } = req.body;
 
     // Check if user already exists
-    const existingUser = await findUserByEmail(email);
+    const existingUser = await isEmailTaken(email);
     if (existingUser) {
       return res.status(409).json({ error: 'Email already in use' });
     }
@@ -315,7 +315,7 @@ const handleOAuthLogin = async (res, { email: providerEmail, name, avatarUrl, pr
     }
 
     if (!user) {
-      if (await findUserByEmail(email)) return loginError(res, 'account_exists');
+      if (await isEmailTaken(email)) return loginError(res, 'account_exists');
       user = await prisma.user.create({ data: { email, name, provider, providerId, avatarUrl } });
     }
   }

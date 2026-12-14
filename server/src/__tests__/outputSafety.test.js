@@ -12,7 +12,7 @@ const { generateCSV } = require('../services/export.service');
 const { sendSlackEventNotification } = require('../services/slack.service');
 const { escapeHtml } = require('../lib/escape');
 
-describe('CSV formula injection (C11)', () => {
+describe('CSV formula injection (B2)', () => {
   const row = (title, extra = {}) => ({
     id: 't1', title, description: null, status: 'TODO', priority: 'LOW', tags: [], createdAt: new Date(), ...extra,
   });
@@ -38,7 +38,7 @@ describe('CSV formula injection (C11)', () => {
   });
 });
 
-describe('Slack mrkdwn escaping (C11)', () => {
+describe('Slack mrkdwn escaping (B2)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     prisma.integration.findMany.mockResolvedValue([{ events: [], webhookUrl: 'https://hooks.slack.test/x' }]);

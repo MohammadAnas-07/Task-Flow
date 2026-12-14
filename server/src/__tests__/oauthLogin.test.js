@@ -117,6 +117,15 @@ describe('OAuth login account handling', () => {
     expect(users).toHaveLength(1);
   });
 
+  test('does not create an account when existing accounts for the email are ambiguous (C20)', async () => {
+    users.push({ id: 'd1', email: 'Dup@Example.com', provider: 'email' }, { id: 'd2', email: 'DUP@example.com', provider: 'email' });
+    mockGoogle(googleProfile({ id: 'g-9', email: 'dup@example.com' }));
+    const { state, cookies } = await startFlow('google');
+    const res = await callback('google', state, cookies);
+    expect(res.headers.location).toContain('error=account_exists');
+    expect(prisma.user.create).not.toHaveBeenCalled();
+  });
+
   test('unverified Google email is rejected', async () => {
     mockGoogle(googleProfile({ verified_email: false }));
     const { state, cookies } = await startFlow('google');

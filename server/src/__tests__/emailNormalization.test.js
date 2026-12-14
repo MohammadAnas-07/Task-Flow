@@ -39,7 +39,7 @@ beforeEach(() => {
 
 const addUser = (email) => { rows[email] = { id: `id-${email}`, email, password: hash, tokenVersion: 0 }; };
 
-describe('email normalisation (B23)', () => {
+describe('email normalisation (C20)', () => {
   it('normalizeEmail trims, applies NFKC and lowercases', () => {
     expect(normalizeEmail('  Ann.Lee+work@Example.COM ')).toBe('ann.lee+work@example.com');
     expect(normalizeEmail('ａｎｎ@ｅｘａｍｐｌｅ.com')).toBe('ann@example.com'); // fullwidth letters
@@ -79,5 +79,13 @@ describe('email normalisation (B23)', () => {
     addUser('DUP@example.com');
     const res = await post('/api/auth/login', { email: 'dup@example.com', password: PASSWORD });
     expect(res.status).toBe(401);
+  });
+
+  it('signup does not create a third account when existing accounts are ambiguous', async () => {
+    addUser('Dup@Example.com');
+    addUser('DUP@example.com');
+    const res = await post('/api/auth/signup', { name: 'Dup', email: 'dup@example.com', password: PASSWORD });
+    expect(res.status).toBe(409);
+    expect(prisma.user.create).not.toHaveBeenCalled();
   });
 });

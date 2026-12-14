@@ -75,7 +75,7 @@ describe('task body validation (A5, C2)', () => {
   });
 });
 
-describe('query validation', () => {
+describe('query validation (B20, C7 length caps)', () => {
   it.each([
     `${T}?dueDateStart=garbage`,
     `${T}?sortBy=password`,
@@ -95,14 +95,14 @@ describe('query validation', () => {
   });
 });
 
-describe('path params', () => {
+describe('path params (B20)', () => {
   it.each([`/api/projects/${long(129)}`, "/api/projects/p1'%20OR%201=1"])('rejects %s', async (url) => {
     const res = await get(url);
     expect(res.status).toBe(400);
   });
 });
 
-describe('other bodies', () => {
+describe('other bodies (B20)', () => {
   it.each([
     ['comment too long', 'post', `${T}/t1/comments`, { content: long(2001) }],
     ['comment not a string', 'post', `${T}/t1/comments`, { content: ['x'] }],
