@@ -6,7 +6,7 @@ const { signToken } = require('../lib/token');
 
 jest.mock('axios');
 jest.mock('../lib/prisma', () => ({
-  user: { findUnique: jest.fn(), findFirst: jest.fn(), create: jest.fn(), update: jest.fn() },
+  user: { findUnique: jest.fn(), findFirst: jest.fn(), findMany: jest.fn(), create: jest.fn(), update: jest.fn() },
 }));
 
 const axios = require('axios');
@@ -18,7 +18,12 @@ app.use(cookieParser());
 app.use('/api/auth', require('../routes/auth.routes'));
 
 let users;
-const matches = (u, where) => Object.entries(where).every(([k, v]) => u[k] === v);
+// Supports plain equality, Prisma's case-insensitive { equals, mode } filter and OR.
+const fieldMatches = (actual, v) => (v && typeof v === 'object'
+  ? typeof actual === 'string' && actual.toLowerCase() === v.equals.toLowerCase()
+  : actual === v);
+const matches = (u, where) => Object.entries(where).every(([k, v]) =>
+  (k === 'OR' ? v.some((w) => matches(u, w)) : fieldMatches(u[k], v)));
 
 const googleProfile = (over = {}) => ({ id: 'g-1', email: 'alice@example.com', verified_email: true, name: 'Alice', picture: 'pic', ...over });
 
@@ -58,6 +63,7 @@ beforeEach(() => {
   users = [];
   prisma.user.findUnique.mockImplementation(async ({ where }) => users.find((u) => matches(u, where)) || null);
   prisma.user.findFirst.mockImplementation(async ({ where }) => users.find((u) => matches(u, where)) || null);
+  prisma.user.findMany.mockImplementation(async ({ where }) => users.filter((u) => matches(u, where)));
   prisma.user.create.mockImplementation(async ({ data }) => {
     const u = { id: `u${users.length + 1}`, ...data };
     users.push(u);
@@ -96,6 +102,19 @@ describe('OAuth login account handling', () => {
     expect(tokenCookie(res)).toBeDefined();
     expect(users).toHaveLength(1);
     expect(users[0]).toMatchObject({ provider: 'google', providerId: 'g-1' });
+  });
+
+  test('provider email is stored normalised and cannot shadow an existing account by case (B23)', async () => {
+    mockGoogle(googleProfile({ email: ' Alice@Example.COM ' }));
+    let { state, cookies } = await startFlow('google');
+    await callback('google', state, cookies);
+    expect(users[0].email).toBe('alice@example.com');
+
+    mockGoogle(googleProfile({ id: 'g-2', email: 'ALICE@example.com' }));
+    ({ state, cookies } = await startFlow('google'));
+    const res = await callback('google', state, cookies);
+    expect(res.headers.location).toContain('error=account_exists');
+    expect(users).toHaveLength(1);
   });
 
   test('unverified Google email is rejected', async () => {

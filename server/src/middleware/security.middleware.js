@@ -34,11 +34,16 @@ const hasForbiddenKey = (value, depth = 0) => {
   return Object.keys(value).some((k) => FORBIDDEN_KEYS.has(k) || hasForbiddenKey(value[k], depth + 1));
 };
 
-// Rejects prototype-pollution keys anywhere in the body or query, and any query value that is not
-// a plain string (repeated keys become arrays), so no route passes an array/object into a Prisma filter.
+// Every API path segment is a route name, a cuid or an export file name.
+const SAFE_SEGMENT = /^[A-Za-z0-9._-]{0,128}$/;
+
+// Rejects prototype-pollution keys anywhere in the body or query, any query value that is not a plain
+// string (repeated keys become arrays), and any path segment (route param) outside the id charset,
+// so no route passes an array/object or an oversized id into a Prisma call.
 const rejectUnsafeInput = (req, res, next) => {
   const queryValues = Object.values(req.query);
-  if (hasForbiddenKey(req.body) || hasForbiddenKey(req.query) || queryValues.some((v) => typeof v !== 'string')) {
+  if (hasForbiddenKey(req.body) || hasForbiddenKey(req.query) || queryValues.some((v) => typeof v !== 'string')
+    || !req.path.split('/').every((segment) => SAFE_SEGMENT.test(segment))) {
     return res.status(400).json({ error: 'Invalid request' });
   }
   next();

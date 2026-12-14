@@ -1,5 +1,6 @@
 const prisma = require('../lib/prisma');
 const { notifyUser, logActivity } = require('../services/notification.service');
+const { findUserByEmail } = require('../lib/userLookup');
 
 const getProjects = async (req, res) => {
   try {
@@ -157,10 +158,7 @@ const addMember = async (req, res) => {
     const { email, role = 'MEMBER' } = req.body;
 
     // Find user by email
-    const user = await prisma.user.findUnique({
-      where: { email },
-      select: { id: true, name: true, email: true },
-    });
+    const user = await findUserByEmail(email, { id: true, name: true, email: true });
 
     if (!user) {
       return res.status(404).json({ error: 'User not found' });

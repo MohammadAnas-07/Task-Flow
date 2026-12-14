@@ -5,7 +5,7 @@ const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 
 jest.mock('../lib/prisma', () => ({
-  user: { findUnique: jest.fn(), create: jest.fn(), update: jest.fn() },
+  user: { findUnique: jest.fn(), findMany: jest.fn(), create: jest.fn(), update: jest.fn() },
 }));
 
 const prisma = require('../lib/prisma');
@@ -56,6 +56,7 @@ beforeEach(() => {
     if (data.name) u.name = data.name;
     return { ...u };
   });
+  prisma.user.findMany.mockResolvedValue([]); // no legacy-form matches
   prisma.user.create.mockImplementation(async ({ data }) => ({ id: 'u-new', tokenVersion: 0, createdAt: new Date(), ...data }));
 });
 
