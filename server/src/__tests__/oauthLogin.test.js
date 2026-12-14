@@ -134,6 +134,34 @@ describe('OAuth login account handling', () => {
     expect(jwt.decode(tokenCookie(res).split(';')[0].slice(6)).userId).toBe('legacy');
   });
 
+  test('legacy-linked account with the same provider id but another email is not logged in', async () => {
+    users.push({ id: 'legacy', email: 'bob@example.com', provider: 'github', providerId: 'g-1' });
+    mockGoogle(googleProfile());
+    const { state, cookies } = await startFlow('google');
+    const res = await callback('google', state, cookies);
+    expect(tokenCookie(res)).toBeDefined();
+    expect(jwt.decode(tokenCookie(res).split(';')[0].slice(6)).userId).not.toBe('legacy');
+    expect(users.find((u) => u.id === 'legacy')).toMatchObject({ email: 'bob@example.com', provider: 'github' });
+  });
+
+  test('legacy-linked account that also has a password is not logged in without it', async () => {
+    users.push({ id: 'legacy', email: 'alice@example.com', password: 'hash', provider: 'github', providerId: 'g-1' });
+    mockGoogle(googleProfile());
+    const { state, cookies } = await startFlow('google');
+    const res = await callback('google', state, cookies);
+    expect(tokenCookie(res)).toBeUndefined();
+    expect(res.headers.location).toContain('error=account_exists');
+  });
+
+  test('legacy match is not used when the provider email is unverified', async () => {
+    users.push({ id: 'legacy', email: 'alice@example.com', provider: 'github', providerId: 'g-1' });
+    mockGoogle(googleProfile({ verified_email: false }));
+    const { state, cookies } = await startFlow('google');
+    const res = await callback('google', state, cookies);
+    expect(tokenCookie(res)).toBeUndefined();
+    expect(res.headers.location).toContain('error=email_unverified');
+  });
+
   test('logged-in password user can explicitly link a provider', async () => {
     users.push({ id: 'pw', email: 'alice@example.com', password: 'hash', provider: 'email', providerId: null });
     mockGoogle(googleProfile());
