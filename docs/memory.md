@@ -3,7 +3,7 @@
 Update at the end of every chunk. Newest first.
 
 ## Current state (2026-12-14, after Chunk 2)
-- Branch `chunk-2-ci-hygiene`: lint, audit, gitleaks, env example, keep-alive. Draft PR to `main`, not merged. Chunk 1 is merged.
+- Branch `chunk-2-ci-hygiene`: lint, audit, gitleaks, env example, keep-alive. Merged (PR #23). Chunk 1 is merged.
 - Server `npm test`: 8 suites / 60 tests pass. `npm run lint` in server and client: 0 errors (warnings only: server 4, client 22).
 - ESLint 9 flat config (`eslint.config.js` in each package). ESLint 10 not used: eslint-plugin-react supports up to 9. Lenient: likely bugs error, style warn.
 - CI jobs: Server tests (lint, test, audit blocking), Client build (lint, build, audit non-blocking), Secret scan (gitleaks 8.30.1, full history, checksum-verified binary).
@@ -37,6 +37,9 @@ Update at the end of every chunk. Newest first.
   - Design: original `client/DESIGN.md` with Inter; Apple/SF Pro spec removed. Tailwind font switch happens in Chunk 13.
   - C4 (OAuth login hardening) and K6 (env validation, no insecure defaults) moved from Chunk 3 to Chunk 1.
   - Chunk 1: no token re-encrypt script. If `ENCRYPTION_SECRET` was not set in production before, integrations are reconnected after deploy instead.
+- Owner, 2026-12-14 (perf tooling; not installed in the repo yet):
+  - Load tests (Chunk 39): autocannon, run against local or staging only, never production. Replaces k6.
+  - Frontend perf (Chunk 38): Lighthouse, record before/after scores for the chunk report.
 - OAuth login never links to an existing account by email. A logged-in user links a provider via `/api/auth/{google,github}?link=1` (one provider per user; no UI button yet). Accounts linked before Chunk 1 still log in when both provider id and verified email match.
 - Single-use OAuth nonces are kept in memory (one Render instance). Move to Redis/DB before running more than one instance.
 - COVERAGE.md lives in `docs/` (owner instruction overrides the checklist's "root").
