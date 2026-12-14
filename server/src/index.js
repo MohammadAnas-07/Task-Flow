@@ -71,6 +71,11 @@ app.get('/', (req, res) => {
   res.json({ status: 'active', message: 'Team Task Manager API is running' });
 });
 
+// Liveness probe for uptime pings (keep-alive workflow). No DB call, so it stays cheap.
+app.get('/api/health', (req, res) => {
+  res.json({ status: 'ok' });
+});
+
 // 404 handler
 app.use((req, res) => {
   res.status(404).json({ error: 'Route not found' });
