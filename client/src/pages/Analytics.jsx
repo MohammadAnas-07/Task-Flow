@@ -9,6 +9,7 @@ import {
   Target, Zap, Activity, ChevronRight
 } from 'lucide-react';
 import api from '../api/axios';
+import toast from 'react-hot-toast';
 import StatsCard from '../components/StatsCard';
 import LoadingSpinner from '../components/LoadingSpinner';
 
@@ -39,6 +40,7 @@ export default function Analytics() {
       try {
         const res = await api.get('/api/analytics/insights');
         setData(res.data);
+        if (res.data.aiError) toast.error(res.data.aiError);
       } catch (err) {
         setError(err.response?.data?.error || 'Failed to load analytics');
       } finally {

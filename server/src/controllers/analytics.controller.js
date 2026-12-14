@@ -1,9 +1,5 @@
 const prisma = require('../lib/prisma');
-const { GoogleGenAI } = require('@google/genai');
-
-const ai = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY
-});
+const { generateJson, AiBusyError } = require('../lib/gemini');
 
 const getAnalyticsInsights = async (req, res) => {
   try {
@@ -96,21 +92,20 @@ Output strictly as JSON matching this exact schema:
 `;
 
     let aiData = { healthScore: 0, insights: [], recommendations: [] };
+    let aiError;
     if (process.env.GEMINI_API_KEY) {
       try {
-        const response = await ai.models.generateContent({
-          model: 'gemini-2.5-flash',
-          contents: prompt,
-          config: {
-            responseMimeType: "application/json"
-          }
-        });
-        aiData = JSON.parse(response.text);
+        aiData = await generateJson({ contents: prompt });
       } catch (e) {
-        console.error('Gemini error:', e);
+        if (e instanceof AiBusyError) {
+          console.warn('Analytics insights: Gemini busy');
+          aiError = e.message;
+        } else {
+          console.error('Gemini error:', e);
+        }
         aiData = {
           healthScore: completionRate,
-          insights: ["Failed to generate insights from AI.", "Check backend logs."],
+          insights: aiError ? [aiError] : ["Failed to generate insights from AI.", "Check backend logs."],
           recommendations: ["Try again later."]
         };
       }
@@ -143,7 +138,8 @@ Output strictly as JSON matching this exact schema:
         teamWorkload,
         mostProductiveMember
       },
-      ai: aiData
+      ai: aiData,
+      aiError
     });
   } catch (err) {
     console.error('Analytics error:', err);
