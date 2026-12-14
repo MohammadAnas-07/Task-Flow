@@ -54,7 +54,7 @@ export const SocketProvider = ({ children }) => {
     });
 
     newSocket.on('task_updated', (data) => {
-      toast.info(data.notification?.message || `Task updated: ${data.task?.title}`, {
+      toast(data.notification?.message || `Task updated: ${data.task?.title}`, {
         icon: '🔔',
         duration: 3000,
       });
@@ -62,7 +62,7 @@ export const SocketProvider = ({ children }) => {
 
     newSocket.on('comment_added', (data) => {
       if (data.comment?.user?.id !== user.id) {
-        toast.info(`${data.comment?.user?.name || 'Someone'} commented on a task`, {
+        toast(`${data.comment?.user?.name || 'Someone'} commented on a task`, {
           icon: '💬',
           duration: 3000,
         });
