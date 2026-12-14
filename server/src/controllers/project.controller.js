@@ -1,5 +1,7 @@
 const prisma = require('../lib/prisma');
 const { notifyUser, logActivity } = require('../services/notification.service');
+const { findUserByEmail } = require('../lib/userLookup');
+const { escapeHtml } = require('../lib/escape');
 
 const getProjects = async (req, res) => {
   try {
@@ -157,10 +159,7 @@ const addMember = async (req, res) => {
     const { email, role = 'MEMBER' } = req.body;
 
     // Find user by email
-    const user = await prisma.user.findUnique({
-      where: { email },
-      select: { id: true, name: true, email: true },
-    });
+    const user = await findUserByEmail(email, { id: true, name: true, email: true });
 
     if (!user) {
       return res.status(404).json({ error: 'User not found' });
@@ -204,7 +203,7 @@ const addMember = async (req, res) => {
       message: `You were added to the project: ${project.name}`,
       emailHtml: `
         <h3>Welcome to the team!</h3>
-        <p>You have been added to the project <strong>${project.name}</strong>.</p>
+        <p>You have been added to the project <strong>${escapeHtml(project.name)}</strong>.</p>
         <p>Log in to view your tasks and collaborate.</p>
       `
     });

@@ -13,7 +13,7 @@ const extractTasksFromNotes = async (req, res) => {
     }
 
     if (!process.env.GEMINI_API_KEY) {
-      return res.status(500).json({ error: 'Gemini API key is not configured' });
+      return res.status(503).json({ error: 'AI features are not available' });
     }
 
     const prompt = `

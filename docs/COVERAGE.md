@@ -110,13 +110,13 @@ The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
 | `A2` | IDOR: ownership on every read/update/delete | DONE. See endpoint authz table. Tests: `authz.test.js`, `export.test.js`, `socket.test.js` | Chunk 1 |
 | `A3` | API key in browser | DONE. Client reads only `VITE_API_URL`; AI keys stay server-side. gitleaks scan of `client/` and build output clean | Chunk 2 |
 | `A4` | Editing the price | NOT APPLICABLE: owner decision 2026-12-14, no paid plans. Re-open (Chunk 43) if plans are sold | Chunk 43 |
-| `A5` | Ordering -1 items (number validation) | TODO | Chunk 4 |
+| `A5` | Ordering -1 items (number validation) | DONE. `order` must be a JSON integer 0..100000; strings, NaN, negatives rejected. `server/src/validators/task.validator.js`, test `validation.test.js` | Chunk 4 |
 | `A6` | Faking a payment | NOT APPLICABLE: owner decision 2026-12-14, no paid plans. Re-open (Chunk 43) if plans are sold | Chunk 43 |
 | `A7` | Coupon/credit redeemed 100x (race) | NOT APPLICABLE: owner decision 2026-12-14, no paid plans. Re-open (Chunk 43) if plans are sold | Chunk 43 |
 | `A8` | Mass assignment at signup/profile | DONE. Signup and profile update write only allow-listed fields; new users get the default role. Tests: `auth.test.js` (Mass assignment) | Chunk 3 |
 | `A9` | Guessing login/reset/invite codes | TODO | Chunk 23 |
 | `A10` | Prompt-injecting the AI | TODO. Existing Gemini features need hardening | Chunk 21 |
-| `A11` | Script in username (XSS) | TODO | Chunk 4 |
+| `A11` | Script in username (XSS) | DONE. Names stored as plain text; React escapes on render (no `dangerouslySetInnerHTML`/`innerHTML` in client); email HTML escapes project name (`lib/escape.js`). Tests `validation.test.js`, `outputSafety.test.js` | Chunk 4 |
 | `A12` | Uploading a non-photo | NOT APPLICABLE now: no upload routes (no multer). Re-check in Chunk 41 | Chunk 41 |
 | `A13` | .env committed to git | DONE. gitleaks full-history scan (92 commits) clean; `server/.env` and `client/.env` gitignored, never committed. CI `secret-scan` job + `.githooks/pre-commit` | Chunk 2 |
 | `A14` | Querying DB from outside | TODO | Chunk 40 |
@@ -125,17 +125,17 @@ The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
 
 | ID | Item | Status | Chunk |
 |---|---|---|---|
-| `B1` | SQL injection | TODO. Prisma only; no $queryRaw found. Confirm and mark DONE | Chunk 4 |
-| `B2` | XSS | TODO | Chunk 4 |
-| `B3` | CSRF | TODO | Chunk 4 |
+| `B1` | SQL injection | DONE. Prisma query builder only; ESLint bans `$queryRaw`/`$executeRaw`(`Unsafe`) (`server/eslint.config.js`). Query values must be strings, nested filters rejected (`security.test.js`) | Chunk 4 |
+| `B2` | XSS | DONE. Client grep clean (no `dangerouslySetInnerHTML`/`innerHTML`/`eval`); API CSP `default-src 'none'`; client CSP in `client/vercel.json` (Report-Only, see memory.md); email HTML, Slack mrkdwn and CSV formula cells escaped (`lib/escape.js`). Tests `security.test.js`, `outputSafety.test.js` | Chunk 4 |
+| `B3` | CSRF | DONE. Every non-GET/HEAD/OPTIONS request (incl. logout) needs an allow-listed Origin, else Referer origin; exact match. Socket.io handshake checks Origin too. OAuth callbacks stay GET + signed state. `middleware/security.middleware.js`, `lib/socket.js`, tests `security.test.js`, `socket.test.js` | Chunk 4 |
 | `B4` | File upload validation | NOT APPLICABLE now: no upload routes. Re-check in Chunk 41 | Chunk 41 |
 | `B5` | Object-level authz on every endpoint | DONE. Endpoint authz table above. Tests: `authz.test.js`, `socket.test.js`, `export.test.js` | Chunk 1 |
-| `B6` | Rate limiting | TODO | Chunk 4 |
+| `B6` | Rate limiting | DONE. Global 600 req / 5 min per IP on `/api`; search 60/min; AI 10, export 10, OAuth start/callback 20 per 15 min; login/signup and per-account login limits from Chunk 3. In-memory store. Test `security.test.js` | Chunk 4 |
 | `B7` | JWT secret, short life, refresh, revoke | Partial: secret from env (Chunk 1); 1-day token, revocation via `User.tokenVersion` (bumped on logout). No refresh flow yet; no password change/reset endpoint exists (must bump `tokenVersion` when added). Tests: `auth.test.js`, `token.db.test.js` | Chunk 3 |
 | `B8` | API secrets server-side | DONE. Gemini, Resend, OAuth and Slack secrets used only in `server/`; client bundle holds no keys (gitleaks dir scan) | Chunk 2 |
 | `B9` | Secure password hashing | DONE. bcrypt cost 12; lower-cost hashes are upgraded on login. Tests: `auth.test.js` (Password hashing) | Chunk 3 |
 | `B10` | MFA | TODO. Owner decision: MFA required for project admins only | Chunk 25 |
-| `B11` | Tight CORS | TODO | Chunk 4 |
+| `B11` | Tight CORS | DONE. Exact origins from `CLIENT_URL` (+ localhost outside production), credentials on, no `*`. Test `security.test.js` | Chunk 4 |
 | `B12` | No auth tokens in browser storage | DONE. Session JWT only in an httpOnly cookie (Secure + SameSite=None in production, Lax in dev); never in a response body; client uses no browser storage. Tests: `auth.test.js` (Session cookie) | Chunk 3 |
 | `B13` | Server-side permissions | DONE. All checks server-side (`requireRole`, `lib/access.js`). Tests: `authz.test.js` | Chunk 1 |
 | `B14` | Row-level security | NOT APPLICABLE now: owner decision 2026-12-14, no RLS; app-layer authz + attack tests. Re-check in Chunk 41 | Chunk 41 |
@@ -145,10 +145,10 @@ The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
 | `B18` | Default credentials | TODO | Chunk 40 |
 | `B18b` | Sensitive data out of logs | TODO | Chunk 5 |
 | `B19` | Dependency audit | Partial: `npm audit --audit-level=high` in CI. Server 0 high/critical (audit fix + overrides for `effect`, `deepmerge-ts` under prisma). Client 2 high need majors (react-router-dom 7, vite 8); client audit step non-blocking until approved | Chunk 2 |
-| `B20` | Server-side schema validation | TODO | Chunk 4 |
+| `B20` | Server-side schema validation | DONE. express-validator on every body/query (type, length, range, enums, ISO dates; reject, never truncate); path segments limited to `[A-Za-z0-9._-]{0,128}`; flat query parser. `server/src/validators/`, test `validation.test.js` | Chunk 4 |
 | `B21` | Login rate limit per account+IP | DONE. Per-IP limiter on signup/login plus a per-account limiter on failed logins (5 per 15 min). Tests: `auth.test.js` | Chunk 3 |
 | `B22` | Hash, never encrypt, passwords | DONE. Passwords are only hashed (bcrypt), never encrypted; no fast hashes. Tests: `auth.test.js` | Chunk 3 |
-| `B23` | Generic errors | TODO | Chunk 4 |
+| `B23` | Generic errors | DONE. Global handler returns generic 400/413/500; integration/AI/analytics responses no longer echo `err.message` or env names; failed export jobs store a generic message. Test `errors.test.js`, `security.test.js` | Chunk 4 |
 | `B24` | Final API key scan | DONE. gitleaks: full history clean; CI job scans every PR/push; pre-commit hook blocks staged secrets | Chunk 2 |
 | `B25` | Automated security tests + scanner | TODO | Chunk 41 |
 | `B26` | Load test 1k/10k users | TODO | Chunk 39 |
@@ -161,25 +161,25 @@ The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
 | ID | Item | Status | Chunk |
 |---|---|---|---|
 | `C1` | HTTP/2 Rapid Reset | TODO | Chunk 39 |
-| `C2` | Column truncation / max lengths | TODO | Chunk 4 |
+| `C2` | Column truncation / max lengths | DONE. Text columns are Postgres `text`; app caps: name 50, project 100/500, task title 200, description 1000, tag 50 x20, comment 2000, view name 100, notes 20000, email 254, password 72 bytes at signup. Over-long input is rejected. Test `validation.test.js` | Chunk 4 |
 | `C3` | SAML bypass | NOT APPLICABLE: no SAML/SSO. Re-check in Chunk 41 | Chunk 41 |
 | `C4` | nOAuth email spoof | DONE. Provider-verified email required; match by provider id; no silent link by email; signed state bound to browser. Tests: `oauthLogin.test.js` | Chunk 1 |
 | `C5` | GraphQL aliases | NOT APPLICABLE: no GraphQL. Re-check in Chunk 41 | Chunk 41 |
 | `C6` | 2FA code replay | TODO | Chunk 25 |
-| `C7` | ReDoS | TODO | Chunk 4 |
+| `C7` | ReDoS | DONE. All regexes reviewed: single character classes or anchored, no nested quantifiers; inputs length-capped (`.bail()`) before `isEmail`/regex checks; JSON body 100kb. Test `validation.test.js` (over-long email/query rejected) | Chunk 4 |
 | `C8` | JWT algorithm confusion | DONE. `server/src/lib/token.js` pins HS256 on sign and verify and checks `iss`/`aud`; all JWT use goes through it. Tests: `auth.test.js` (JWT hardening) | Chunk 3 |
 | `C9` | Request smuggling | TODO | Chunk 40 |
-| `C10` | Cache poisoning | TODO | Chunk 4 |
-| `C11` | Spoofed IP header | TODO | Chunk 4 |
+| `C10` | Cache poisoning | DONE. `Cache-Control: private, no-store` on all `/api` responses. Test `security.test.js` | Chunk 4 |
+| `C11` | Spoofed IP header | DONE. `trust proxy` = 1 (Render's one proxy); limiter keys on `req.ip`, so client-added X-Forwarded-For entries are ignored. Test `security.test.js` | Chunk 4 |
 | `C12` | Views bypass RLS | NOT APPLICABLE now: no RLS, no views or SECURITY DEFINER functions. Re-check in Chunk 41 | Chunk 41 |
 | `C13` | Math.random tokens | DONE. No `Math.random` in app code; server ESLint rule `no-restricted-properties` makes it an error | Chunk 3 |
 | `C14` | Timing attacks | DONE. Uniform login path (dummy bcrypt compare, identical error); constant-time compare for OAuth state MACs and nonces (`safeEqual`). Tests: `auth.test.js` | Chunk 3 |
 | `C15` | Padding oracle | TODO | Chunk 17 |
-| `C16` | Prototype pollution | TODO | Chunk 4 |
+| `C16` | Prototype pollution | DONE. `__proto__`/`constructor`/`prototype` keys rejected at any depth in body and query; simple query parser. Test `security.test.js` | Chunk 4 |
 | `C17` | Template injection / eval | TODO. No eval/new Function found; templating rule for workflow vars | Chunk 10 |
 | `C18` | XXE | NOT APPLICABLE now: no XML parsers. Re-check in Chunk 41 | Chunk 41 |
 | `C19` | WebSocket hijack | DONE. Socket JWT; project membership on room and collab join; collab writes only from admitted sockets. Tests: `socket.test.js` | Chunk 1 |
-| `C20` | Unicode account takeover | TODO | Chunk 4 |
+| `C20` | Unicode account takeover | DONE. One normaliser (trim + NFKC + lowercase, `lib/userLookup.js`) for signup, login, OAuth, add-member, account limiter; legacy-form fallback refuses ambiguous matches; signup/OAuth treat an ambiguous email as taken. Tests `emailNormalization.test.js`, `userLookup.db.test.js` | Chunk 4 |
 
 ### D
 
@@ -443,7 +443,7 @@ The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
 | `O12` | Spend caps | TODO | Chunk 39 |
 | `O13` | Backups (=B27) | TODO | Chunk 40 |
 | `O14` | Secrets (=A13/B24) | DONE (=A13/B24). gitleaks in CI and pre-commit; full `server/.env.example` with fake values | Chunk 2 |
-| `O15` | Rate limiting (=B6) | TODO | Chunk 4 |
+| `O15` | Rate limiting (=B6) | DONE (see B6) | Chunk 4 |
 | `O16` | Dependency audit (=B19) | Partial (=B19). See B19 | Chunk 2 |
 | `O17` | Auth on every endpoint | DONE. Endpoint authz table above. Tests: `authz.test.js`, `oauthLogin.test.js` | Chunk 1 |
 | `O18` | Domain + HTTPS/HSTS | TODO | Chunk 40 |

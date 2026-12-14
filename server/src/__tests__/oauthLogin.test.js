@@ -6,18 +6,24 @@ const { signToken } = require('../lib/token');
 
 jest.mock('axios');
 jest.mock('../lib/prisma', () => ({
-  user: { findUnique: jest.fn(), findFirst: jest.fn(), create: jest.fn(), update: jest.fn() },
+  user: { findUnique: jest.fn(), findFirst: jest.fn(), findMany: jest.fn(), create: jest.fn(), update: jest.fn() },
 }));
 
 const axios = require('axios');
 const prisma = require('../lib/prisma');
 
 const app = express();
+app.set('trust proxy', 1);
 app.use(cookieParser());
 app.use('/api/auth', require('../routes/auth.routes'));
 
 let users;
-const matches = (u, where) => Object.entries(where).every(([k, v]) => u[k] === v);
+// Supports plain equality, Prisma's case-insensitive { equals, mode } filter and OR.
+const fieldMatches = (actual, v) => (v && typeof v === 'object'
+  ? typeof actual === 'string' && actual.toLowerCase() === v.equals.toLowerCase()
+  : actual === v);
+const matches = (u, where) => Object.entries(where).every(([k, v]) =>
+  (k === 'OR' ? v.some((w) => matches(u, w)) : fieldMatches(u[k], v)));
 
 const googleProfile = (over = {}) => ({ id: 'g-1', email: 'alice@example.com', verified_email: true, name: 'Alice', picture: 'pic', ...over });
 
@@ -34,9 +40,13 @@ const mockGithub = (emails) => {
 
 const tokenCookie = (res) => (res.headers['set-cookie'] || []).find((c) => c.startsWith('token=') && !c.startsWith('token=;'));
 
+// Each request gets its own client IP so the per-IP OAuth rate limit does not trip across tests.
+let ipSeq = 0;
+const freshIp = () => `10.77.${Math.floor(++ipSeq / 250)}.${ipSeq % 250}`;
+
 // Starts the login flow and returns the callback request with the issued state and browser cookie.
 const startFlow = async (provider, { cookie, query = '' } = {}) => {
-  let req = request(app).get(`/api/auth/${provider}${query}`);
+  let req = request(app).get(`/api/auth/${provider}${query}`).set('X-Forwarded-For', freshIp());
   if (cookie) req = req.set('Cookie', cookie);
   const start = await req;
   const state = new URL(start.headers.location).searchParams.get('state');
@@ -46,13 +56,14 @@ const startFlow = async (provider, { cookie, query = '' } = {}) => {
 };
 
 const callback = (provider, state, cookies = []) =>
-  request(app).get(`/api/auth/${provider}/callback?code=c&state=${encodeURIComponent(state || '')}`).set('Cookie', cookies);
+  request(app).get(`/api/auth/${provider}/callback?code=c&state=${encodeURIComponent(state || '')}`).set('Cookie', cookies).set('X-Forwarded-For', freshIp());
 
 beforeEach(() => {
   jest.clearAllMocks();
   users = [];
   prisma.user.findUnique.mockImplementation(async ({ where }) => users.find((u) => matches(u, where)) || null);
   prisma.user.findFirst.mockImplementation(async ({ where }) => users.find((u) => matches(u, where)) || null);
+  prisma.user.findMany.mockImplementation(async ({ where }) => users.filter((u) => matches(u, where)));
   prisma.user.create.mockImplementation(async ({ data }) => {
     const u = { id: `u${users.length + 1}`, ...data };
     users.push(u);
@@ -91,6 +102,28 @@ describe('OAuth login account handling', () => {
     expect(tokenCookie(res)).toBeDefined();
     expect(users).toHaveLength(1);
     expect(users[0]).toMatchObject({ provider: 'google', providerId: 'g-1' });
+  });
+
+  test('provider email is stored normalised and cannot shadow an existing account by case (B23)', async () => {
+    mockGoogle(googleProfile({ email: ' Alice@Example.COM ' }));
+    let { state, cookies } = await startFlow('google');
+    await callback('google', state, cookies);
+    expect(users[0].email).toBe('alice@example.com');
+
+    mockGoogle(googleProfile({ id: 'g-2', email: 'ALICE@example.com' }));
+    ({ state, cookies } = await startFlow('google'));
+    const res = await callback('google', state, cookies);
+    expect(res.headers.location).toContain('error=account_exists');
+    expect(users).toHaveLength(1);
+  });
+
+  test('does not create an account when existing accounts for the email are ambiguous (C20)', async () => {
+    users.push({ id: 'd1', email: 'Dup@Example.com', provider: 'email' }, { id: 'd2', email: 'DUP@example.com', provider: 'email' });
+    mockGoogle(googleProfile({ id: 'g-9', email: 'dup@example.com' }));
+    const { state, cookies } = await startFlow('google');
+    const res = await callback('google', state, cookies);
+    expect(res.headers.location).toContain('error=account_exists');
+    expect(prisma.user.create).not.toHaveBeenCalled();
   });
 
   test('unverified Google email is rejected', async () => {
@@ -177,7 +210,7 @@ describe('OAuth login account handling', () => {
   test('link flow redirects with an error when the session lookup fails', async () => {
     prisma.user.findUnique.mockRejectedValueOnce(new Error('db down'));
     const session = `token=${signToken({ id: 'pw', tokenVersion: 0 })}`;
-    const res = await request(app).get('/api/auth/google?link=1').set('Cookie', session);
+    const res = await request(app).get('/api/auth/google?link=1').set('X-Forwarded-For', freshIp()).set('Cookie', session);
     expect(res.status).toBe(302);
     expect(res.headers.location).toContain('error=oauth_failed');
   });

@@ -45,7 +45,7 @@ describe('Socket.io Real-time Event Handlers', () => {
 
     const app = express();
     httpServer = http.createServer(app);
-    ioServer = initSocket(httpServer, ['*']);
+    ioServer = initSocket(httpServer, ['http://localhost:5173']);
 
     ioServer.on('connection', (socket) => {
       registerYjsSocketHandlers(ioServer, socket);
@@ -86,6 +86,37 @@ describe('Socket.io Real-time Event Handlers', () => {
       unauthSocket.close();
       done();
     });
+  });
+
+  test.each(['https://evil.example', 'http://localhost:5173.evil.example'])('rejects a browser handshake from foreign Origin %s, even with a valid token', (origin, done) => {
+    const foreign = Client(`http://localhost:${port}`, {
+      auth: { token: token1 },
+      transports: ['websocket'],
+      extraHeaders: { Origin: origin },
+      reconnection: false,
+    });
+    foreign.on('connect', () => {
+      foreign.close();
+      done(new Error('foreign origin connected'));
+    });
+    foreign.on('connect_error', () => {
+      foreign.close();
+      done();
+    });
+  });
+
+  test('accepts a handshake from the client Origin', (done) => {
+    const ok = Client(`http://localhost:${port}`, {
+      auth: { token: token1 },
+      transports: ['websocket'],
+      extraHeaders: { Origin: 'http://localhost:5173' },
+      reconnection: false,
+    });
+    ok.on('connect', () => {
+      ok.close();
+      done();
+    });
+    ok.on('connect_error', (err) => done(err));
   });
 
   test('should allow subscribing to project rooms and receiving task_created event', (done) => {

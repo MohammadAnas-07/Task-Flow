@@ -111,7 +111,7 @@ Output strictly as JSON matching this exact schema:
         aiData = {
           healthScore: completionRate,
           insights: ["Failed to generate insights from AI.", "Check backend logs."],
-          recommendations: ["Ensure API key is valid and quota is available."]
+          recommendations: ["Try again later."]
         };
       }
     } else {
@@ -119,12 +119,10 @@ Output strictly as JSON matching this exact schema:
       aiData = {
         healthScore: Math.max(0, completionRate - (overdueTasks * 2)),
         insights: [
-          "Gemini API key is not configured.",
-          "Please add GEMINI_API_KEY to your .env file to enable AI insights.",
+          "AI insights are not available right now.",
           `You have a completion rate of ${completionRate}%.`
         ],
         recommendations: [
-          "Configure your GEMINI_API_KEY.",
           "Clear out your backlog of overdue tasks."
         ]
       };

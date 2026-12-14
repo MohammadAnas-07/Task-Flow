@@ -1,6 +1,7 @@
 const axios = require('axios');
 const prisma = require('../lib/prisma');
 const { decryptToken } = require('../lib/crypto');
+const { escapeSlack } = require('../lib/escape');
 
 /**
  * Exchange OAuth code for Slack tokens
@@ -58,7 +59,7 @@ const sendSlackEventNotification = async ({ projectId, eventType, title, message
       const accessToken = decryptToken(integration.encryptedAccessToken);
 
       const payload = {
-        text: `*${title}*: ${message}`,
+        text: `*${escapeSlack(title)}*: ${escapeSlack(message)}`,
         blocks: [
           {
             type: 'header',
@@ -72,7 +73,7 @@ const sendSlackEventNotification = async ({ projectId, eventType, title, message
             type: 'section',
             text: {
               type: 'mrkdwn',
-              text: `*Task:* ${task?.title || message}\n*Priority:* ${task?.priority || 'N/A'}\n*Status:* ${task?.status || 'N/A'}\n${details ? `_${details}_` : ''}`,
+              text: `*Task:* ${escapeSlack(task?.title || message)}\n*Priority:* ${escapeSlack(task?.priority || 'N/A')}\n*Status:* ${escapeSlack(task?.status || 'N/A')}\n${details ? `_${escapeSlack(details)}_` : ''}`,
             },
           },
         ],

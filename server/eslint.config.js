@@ -20,6 +20,11 @@ module.exports = [
       'no-prototype-builtins': 'warn',
       // Tokens, ids and secrets must come from crypto (C13)
       'no-restricted-properties': ['error', { object: 'Math', property: 'random', message: 'Use crypto.randomBytes / crypto.randomUUID.' }],
+      // SQL only through the Prisma query builder (B1); raw SQL needs a reviewed, tagged-template exception.
+      'no-restricted-syntax': ['error', {
+        selector: 'MemberExpression[property.name=/^\\$(queryRaw|executeRaw)(Unsafe)?$/]',
+        message: 'Raw SQL is banned; use the Prisma query builder.',
+      }],
     },
   },
   {

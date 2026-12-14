@@ -1,50 +1,39 @@
-const { body } = require('express-validator');
+const { body, query, text, oneOf, id, TASK_STATUSES, TASK_PRIORITIES } = require('./common');
 
-const createTaskValidator = [
-  body('title')
-    .trim()
-    .notEmpty().withMessage('Task title is required')
-    .isLength({ min: 2, max: 200 }).withMessage('Title must be between 2 and 200 characters'),
-  body('description')
-    .optional()
-    .trim()
-    .isLength({ max: 1000 }).withMessage('Description cannot exceed 1000 characters'),
-  body('priority')
-    .optional()
-    .isIn(['LOW', 'MEDIUM', 'HIGH']).withMessage('Priority must be LOW, MEDIUM, or HIGH'),
-  body('status')
-    .optional()
-    .isIn(['TODO', 'IN_PROGRESS', 'DONE']).withMessage('Status must be TODO, IN_PROGRESS, or DONE'),
-  body('assigneeId')
-    .optional({ nullable: true })
-    .isString().withMessage('Assignee ID must be a string'),
-  body('dueDate')
-    .optional({ nullable: true })
-    .isISO8601().withMessage('Due date must be a valid date'),
+const MAX_ORDER = 100000;
+const MAX_TAGS = 20;
+const MAX_TAG_LENGTH = 50;
+const date = (chain, label) =>
+  chain.isLength({ max: 40 }).bail().isISO8601({ strict: true }).withMessage(`${label} must be a valid date`);
+
+const taskFields = (title) => [
+  title,
+  text(body('description').optional({ values: 'null' }), 'Description', { max: 1000 }),
+  oneOf(body('priority').optional(), 'Priority', TASK_PRIORITIES),
+  oneOf(body('status').optional(), 'Status', TASK_STATUSES),
+  // '' or null clears the assignee
+  id(body('assigneeId').optional({ values: 'falsy' }), 'Assignee ID'),
+  date(body('dueDate').optional({ values: 'falsy' }), 'Due date'),
+  body('tags').optional()
+    .isArray({ max: MAX_TAGS }).withMessage(`Tags must be a list of at most ${MAX_TAGS}`),
+  text(body('tags.*'), 'Tag', { min: 1, max: MAX_TAG_LENGTH }),
+  // Number only: strings like "3" or "NaN" are rejected, not coerced.
+  body('order').optional()
+    .custom((v) => Number.isInteger(v) && v >= 0 && v <= MAX_ORDER).withMessage(`Order must be a whole number from 0 to ${MAX_ORDER}`),
 ];
 
-const updateTaskValidator = [
-  body('title')
-    .optional()
-    .trim()
-    .notEmpty().withMessage('Task title cannot be empty')
-    .isLength({ min: 2, max: 200 }).withMessage('Title must be between 2 and 200 characters'),
-  body('description')
-    .optional()
-    .trim()
-    .isLength({ max: 1000 }).withMessage('Description cannot exceed 1000 characters'),
-  body('priority')
-    .optional()
-    .isIn(['LOW', 'MEDIUM', 'HIGH']).withMessage('Priority must be LOW, MEDIUM, or HIGH'),
-  body('status')
-    .optional()
-    .isIn(['TODO', 'IN_PROGRESS', 'DONE']).withMessage('Status must be TODO, IN_PROGRESS, or DONE'),
-  body('assigneeId')
-    .optional({ nullable: true })
-    .isString().withMessage('Assignee ID must be a string'),
-  body('dueDate')
-    .optional({ nullable: true })
-    .isISO8601().withMessage('Due date must be a valid date'),
+const createTaskValidator = taskFields(text(body('title'), 'Title', { min: 2, max: 200 }));
+const updateTaskValidator = taskFields(text(body('title').optional(), 'Title', { min: 2, max: 200 }));
+
+const listTasksValidator = [
+  oneOf(query('status').optional({ values: 'falsy' }), 'Status', TASK_STATUSES),
+  oneOf(query('priority').optional({ values: 'falsy' }), 'Priority', TASK_PRIORITIES),
+  id(query('assigneeId').optional({ values: 'falsy' }), 'Assignee ID'),
+  text(query('tag').optional({ values: 'falsy' }), 'Tag', { max: MAX_TAG_LENGTH }),
+  date(query('dueDateStart').optional({ values: 'falsy' }), 'Start date'),
+  date(query('dueDateEnd').optional({ values: 'falsy' }), 'End date'),
+  oneOf(query('sortBy').optional({ values: 'falsy' }), 'Sort field', ['updatedAt', 'dueDate', 'priority', 'createdAt', 'order']),
+  oneOf(query('sortOrder').optional({ values: 'falsy' }), 'Sort order', ['asc', 'desc']),
 ];
 
-module.exports = { createTaskValidator, updateTaskValidator };
+module.exports = { createTaskValidator, updateTaskValidator, listTasksValidator, MAX_TAG_LENGTH };

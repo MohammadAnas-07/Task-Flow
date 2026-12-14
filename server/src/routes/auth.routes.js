@@ -5,6 +5,7 @@ const { signup, login, logout, me, updateProfile, googleLogin, googleCallback, g
 const { signupValidator, loginValidator, updateProfileValidator } = require('../validators/auth.validator');
 const validate = require('../middleware/validate.middleware');
 const authMiddleware = require('../middleware/auth.middleware');
+const { limits } = require('../middleware/security.middleware');
 
 // Throttle signup/login attempts per IP to slow down credential-stuffing and brute-force attacks
 const authRateLimiter = rateLimit({
@@ -34,9 +35,9 @@ router.get('/me', authMiddleware, me);
 router.put('/profile', authMiddleware, updateProfileValidator, validate, updateProfile);
 
 // OAuth Routes
-router.get('/google', googleLogin);
-router.get('/google/callback', googleCallback);
-router.get('/github', githubLogin);
-router.get('/github/callback', githubCallback);
+router.get('/google', limits.oauth, googleLogin);
+router.get('/google/callback', limits.oauth, googleCallback);
+router.get('/github', limits.oauth, githubLogin);
+router.get('/github/callback', limits.oauth, githubCallback);
 
 module.exports = router;

@@ -4,6 +4,7 @@ const axios = require('axios');
 const { createState, consumeState, safeEqual } = require('../lib/oauthState');
 const { signToken, verifyToken, TOKEN_TTL_SECONDS } = require('../lib/token');
 const { disconnectUserSockets } = require('../lib/socket');
+const { normalizeEmail, findUserByEmail, isEmailTaken } = require('../lib/userLookup');
 
 const isProduction = process.env.NODE_ENV === 'production';
 
@@ -25,7 +26,7 @@ const signup = async (req, res) => {
     const { name, email, password } = req.body;
 
     // Check if user already exists
-    const existingUser = await prisma.user.findUnique({ where: { email } });
+    const existingUser = await isEmailTaken(email);
     if (existingUser) {
       return res.status(409).json({ error: 'Email already in use' });
     }
@@ -54,7 +55,7 @@ const login = async (req, res) => {
     const { email, password } = req.body;
 
     // Same work and same response whether the account is missing, OAuth-only or the password is wrong
-    const user = await prisma.user.findUnique({ where: { email } });
+    const user = await findUserByEmail(email);
     const isValidPassword = await bcrypt.compare(password, user?.password || DUMMY_HASH);
     if (!user?.password || !isValidPassword) {
       return res.status(401).json(INVALID_CREDENTIALS);
@@ -293,8 +294,9 @@ const githubCallback = async (req, res) => {
 
 // Common handler for OAuth login. `email` must already be provider-verified (null otherwise).
 // Never links to an existing account by email: that account must log in first and link explicitly.
-const handleOAuthLogin = async (res, { email, name, avatarUrl, provider, providerId, linkUserId }) => {
-  if (!email) return loginError(res, 'email_unverified');
+const handleOAuthLogin = async (res, { email: providerEmail, name, avatarUrl, provider, providerId, linkUserId }) => {
+  if (!providerEmail) return loginError(res, 'email_unverified');
+  const email = normalizeEmail(providerEmail);
 
   let user;
 
@@ -308,12 +310,12 @@ const handleOAuthLogin = async (res, { email, name, avatarUrl, provider, provide
 
     if (!user) {
       // Accounts linked before this fix may carry another provider label; accept only an exact id + verified email match
-      const legacy = await prisma.user.findFirst({ where: { providerId, email } });
+      const legacy = await prisma.user.findFirst({ where: { providerId, email: { equals: email, mode: 'insensitive' } } });
       if (legacy && !legacy.password) user = legacy;
     }
 
     if (!user) {
-      if (await prisma.user.findUnique({ where: { email } })) return loginError(res, 'account_exists');
+      if (await isEmailTaken(email)) return loginError(res, 'account_exists');
       user = await prisma.user.create({ data: { email, name, provider, providerId, avatarUrl } });
     }
   }
