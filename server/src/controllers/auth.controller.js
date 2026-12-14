@@ -200,7 +200,13 @@ const googleRedirectUri = (req) =>
   `${process.env.SERVER_URL || `${req.protocol}://${req.get('host')}`}/api/auth/google/callback`;
 
 const googleLogin = async (req, res) => {
-  const state = await issueLoginState(req, res, 'google');
+  let state;
+  try {
+    state = await issueLoginState(req, res, 'google');
+  } catch (err) {
+    console.error('google login start error:', err.message);
+    return loginError(res, 'oauth_failed');
+  }
   if (!state) return loginError(res, 'not_authenticated');
   const url = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${process.env.GOOGLE_CLIENT_ID}&redirect_uri=${encodeURIComponent(googleRedirectUri(req))}&response_type=code&scope=profile%20email&state=${encodeURIComponent(state)}`;
   res.redirect(url);
@@ -239,7 +245,13 @@ const googleCallback = async (req, res) => {
 };
 
 const githubLogin = async (req, res) => {
-  const state = await issueLoginState(req, res, 'github');
+  let state;
+  try {
+    state = await issueLoginState(req, res, 'github');
+  } catch (err) {
+    console.error('github login start error:', err.message);
+    return loginError(res, 'oauth_failed');
+  }
   if (!state) return loginError(res, 'not_authenticated');
   const url = `https://github.com/login/oauth/authorize?client_id=${process.env.GITHUB_CLIENT_ID}&scope=user:email&state=${encodeURIComponent(state)}`;
   res.redirect(url);

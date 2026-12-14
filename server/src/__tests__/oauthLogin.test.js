@@ -173,4 +173,12 @@ describe('OAuth login account handling', () => {
     expect(users).toHaveLength(1);
     expect(users[0]).toMatchObject({ id: 'pw', provider: 'google', providerId: 'g-1' });
   });
+
+  test('link flow redirects with an error when the session lookup fails', async () => {
+    prisma.user.findUnique.mockRejectedValueOnce(new Error('db down'));
+    const session = `token=${signToken({ id: 'pw', tokenVersion: 0 })}`;
+    const res = await request(app).get('/api/auth/google?link=1').set('Cookie', session);
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toContain('error=oauth_failed');
+  });
 });
