@@ -108,7 +108,7 @@ The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
 |---|---|---|---|
 | `A1` | /admin URL: server-side role checks | DONE. Project ADMIN actions checked server-side by `requireRole`; no global admin role exists. Test: `authz.test.js` (project roles) | Chunk 1 |
 | `A2` | IDOR: ownership on every read/update/delete | DONE. See endpoint authz table. Tests: `authz.test.js`, `export.test.js`, `socket.test.js` | Chunk 1 |
-| `A3` | API key in browser | TODO | Chunk 2 |
+| `A3` | API key in browser | DONE. Client reads only `VITE_API_URL`; AI keys stay server-side. gitleaks scan of `client/` and build output clean | Chunk 2 |
 | `A4` | Editing the price | NOT APPLICABLE: owner decision 2026-12-14, no paid plans. Re-open (Chunk 43) if plans are sold | Chunk 43 |
 | `A5` | Ordering -1 items (number validation) | TODO | Chunk 4 |
 | `A6` | Faking a payment | NOT APPLICABLE: owner decision 2026-12-14, no paid plans. Re-open (Chunk 43) if plans are sold | Chunk 43 |
@@ -118,7 +118,7 @@ The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
 | `A10` | Prompt-injecting the AI | TODO. Existing Gemini features need hardening | Chunk 21 |
 | `A11` | Script in username (XSS) | TODO | Chunk 4 |
 | `A12` | Uploading a non-photo | NOT APPLICABLE now: no upload routes (no multer). Re-check in Chunk 41 | Chunk 41 |
-| `A13` | .env committed to git | TODO | Chunk 2 |
+| `A13` | .env committed to git | DONE. gitleaks full-history scan (92 commits) clean; `server/.env` and `client/.env` gitignored, never committed. CI `secret-scan` job + `.githooks/pre-commit` | Chunk 2 |
 | `A14` | Querying DB from outside | TODO | Chunk 40 |
 
 ### B
@@ -132,7 +132,7 @@ The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
 | `B5` | Object-level authz on every endpoint | DONE. Endpoint authz table above. Tests: `authz.test.js`, `socket.test.js`, `export.test.js` | Chunk 1 |
 | `B6` | Rate limiting | TODO | Chunk 4 |
 | `B7` | JWT secret, short life, refresh, revoke | TODO | Chunk 3 |
-| `B8` | API secrets server-side | TODO | Chunk 2 |
+| `B8` | API secrets server-side | DONE. Gemini, Resend, OAuth and Slack secrets used only in `server/`; client bundle holds no keys (gitleaks dir scan) | Chunk 2 |
 | `B9` | Secure password hashing | TODO. Partial: bcryptjs 12 rounds (auth.controller.js). Confirm and mark DONE | Chunk 3 |
 | `B10` | MFA | TODO. Owner decision: MFA required for project admins only | Chunk 25 |
 | `B11` | Tight CORS | TODO | Chunk 4 |
@@ -144,12 +144,12 @@ The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
 | `B17` | No exposed source maps | TODO | Chunk 13 |
 | `B18` | Default credentials | TODO | Chunk 40 |
 | `B18b` | Sensitive data out of logs | TODO | Chunk 5 |
-| `B19` | Dependency audit | TODO | Chunk 2 |
+| `B19` | Dependency audit | Partial: `npm audit --audit-level=high` in CI. Server 0 high/critical (audit fix + overrides for `effect`, `deepmerge-ts` under prisma). Client 2 high need majors (react-router-dom 7, vite 8); client audit step non-blocking until approved | Chunk 2 |
 | `B20` | Server-side schema validation | TODO | Chunk 4 |
 | `B21` | Login rate limit per account+IP | TODO | Chunk 3 |
 | `B22` | Hash, never encrypt, passwords | TODO | Chunk 3 |
 | `B23` | Generic errors | TODO | Chunk 4 |
-| `B24` | Final API key scan | TODO | Chunk 2 |
+| `B24` | Final API key scan | DONE. gitleaks: full history clean; CI job scans every PR/push; pre-commit hook blocks staged secrets | Chunk 2 |
 | `B25` | Automated security tests + scanner | TODO | Chunk 41 |
 | `B26` | Load test 1k/10k users | TODO | Chunk 39 |
 | `B27` | Backups + restore test | TODO | Chunk 40 |
@@ -338,7 +338,7 @@ The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
 | `K1` | Folder structure | TODO | Chunk 6 |
 | `K2` | Logic out of UI | TODO | Chunk 13 |
 | `K3` | Remove duplicate/dead code | TODO | Chunk 13 |
-| `K4` | Naming convention | TODO | Chunk 2 |
+| `K4` | Naming convention | Partial: ESLint wired for server and client (lenient). Naming rule (`camelcase`) not enforced yet | Chunk 2 |
 | `K5` | Error handling everywhere | TODO | Chunk 5 |
 | `K6` | Validated env config | DONE. `server/src/config/env.js` fails fast at startup; no secret fallbacks. Tests: `env.test.js` | Chunk 1 |
 | `K7` | Reusable components | TODO | Chunk 32 |
@@ -429,7 +429,7 @@ The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
 
 | ID | Item | Status | Chunk |
 |---|---|---|---|
-| `O1` | CI/CD + branch protection | TODO. Partial: ci.yml runs server tests + client build; no lint/audit/branch protection | Chunk 2 |
+| `O1` | CI/CD + branch protection | Partial: `ci.yml` runs lint, server tests, client build, `npm audit`, gitleaks. Branch protection on `main` is an owner manual step | Chunk 2 |
 | `O2` | Unit/smoke/regression tests | TODO | Chunk 42 |
 | `O3` | Multi-device test | TODO | Chunk 42 |
 | `O4` | Slow-network test | TODO | Chunk 42 |
@@ -442,9 +442,9 @@ The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
 | `O11` | Uptime monitoring | TODO | Chunk 5 |
 | `O12` | Spend caps | TODO | Chunk 39 |
 | `O13` | Backups (=B27) | TODO | Chunk 40 |
-| `O14` | Secrets (=A13/B24) | TODO | Chunk 2 |
+| `O14` | Secrets (=A13/B24) | DONE (=A13/B24). gitleaks in CI and pre-commit; full `server/.env.example` with fake values | Chunk 2 |
 | `O15` | Rate limiting (=B6) | TODO | Chunk 4 |
-| `O16` | Dependency audit (=B19) | TODO | Chunk 2 |
+| `O16` | Dependency audit (=B19) | Partial (=B19). See B19 | Chunk 2 |
 | `O17` | Auth on every endpoint | DONE. Endpoint authz table above. Tests: `authz.test.js`, `oauthLogin.test.js` | Chunk 1 |
 | `O18` | Domain + HTTPS/HSTS | TODO | Chunk 40 |
 | `O19` | SPF/DKIM/DMARC | TODO | Chunk 40 |

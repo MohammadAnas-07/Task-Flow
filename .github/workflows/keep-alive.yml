@@ -11,4 +11,5 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Curl health check
-        run: curl -f https://task-flow-ha47.onrender.com/ || true
+        # Retries cover Render cold starts; failure stays non-fatal so a sleeping dyno does not spam alerts.
+        run: curl -fsS --retry 3 --retry-delay 20 --max-time 60 https://task-flow-ha47.onrender.com/api/health || true
