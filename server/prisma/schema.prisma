@@ -32,6 +32,7 @@ model User {
   provider  String   @default("email")
   providerId String?
   avatarUrl String?
+  tokenVersion Int @default(0) // bumped to revoke every issued JWT (logout)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
