@@ -11,6 +11,8 @@ Update at the end of every chunk. Newest first.
 - Client audit: 2 high left (react-router-dom 6 to 7, vite 5 to 8). Both majors wait for owner approval; then make the client audit step blocking.
 - Pre-commit hook: `.githooks/pre-commit` runs gitleaks on staged changes. Enable per clone: `git config core.hooksPath .githooks`. Fails if gitleaks is not on PATH.
 - Health: `GET /api/health` (no auth, no DB). Keep-alive pings it.
+- CI server job uses a `postgres:16` service: `prisma generate`, then `prisma db push` (no `prisma/migrations` folder exists), then tests with `RUN_DB_TESTS=1`. Real-DB tests are `*.db.test.js` and skip locally unless `RUN_DB_TESTS=1` and `DATABASE_URL` point to a test DB. CI: 9 suites / 64 tests.
+- Switch CI to `prisma migrate deploy` once a baseline migration exists (production must be baselined with `migrate resolve` first).
 
 ## Previous state (after Chunk 1)
 - Branch `chunk-1-authz`: critical authz/auth fixes. Merged (PR #21).
