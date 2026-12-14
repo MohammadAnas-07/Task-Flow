@@ -4,10 +4,11 @@ const { emitToProject, emitToTask, emitToUser } = require('../lib/socket');
 
 const getComments = async (req, res) => {
   try {
-    const { taskId } = req.params;
+    const { projectId, taskId } = req.params;
 
+    // Task must belong to the project whose membership requireRole checked
     const comments = await prisma.comment.findMany({
-      where: { taskId },
+      where: { taskId, task: { projectId } },
       include: {
         user: { select: { id: true, name: true, email: true, avatarUrl: true } },
       },

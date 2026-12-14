@@ -1,19 +1,57 @@
+const jwt = require('jsonwebtoken');
 const prisma = require('../lib/prisma');
 const { encryptToken } = require('../lib/crypto');
+const { isProjectMember } = require('../lib/access');
+const { createState, consumeState } = require('../lib/oauthState');
 const { exchangeSlackCode } = require('../services/slack.service');
 const { getGoogleCalendarAuthUrl, exchangeGoogleCalendarCode } = require('../services/googleCalendar.service');
 
-const getSlackAuthUrl = (req, res) => {
+const clientUrl = () => process.env.CLIENT_URL || 'http://localhost:5173';
+
+// Logged-in user from the auth cookie, or null. Callbacks redirect instead of returning 401 JSON.
+const cookieUserId = (req) => {
   try {
-    const { projectId } = req.query;
+    return jwt.verify(req.cookies?.token, process.env.JWT_SECRET).userId;
+  } catch {
+    return null;
+  }
+};
+
+// Issues a signed, single-use state bound to the caller and a project they belong to.
+const issueIntegrationState = async (req, res, purpose) => {
+  const { projectId } = req.query;
+  if (!projectId) {
+    res.status(400).json({ error: 'projectId is required' });
+    return null;
+  }
+  if (!(await isProjectMember(req.user.userId, projectId))) {
+    res.status(403).json({ error: 'You are not a member of this project' });
+    return null;
+  }
+  return createState(purpose, { projectId, userId: req.user.userId }).state;
+};
+
+// Validates the callback: signed state, same logged-in user, still a project member.
+const verifyIntegrationCallback = async (req, purpose) => {
+  const data = consumeState(req.query.state, purpose);
+  if (!data || !req.query.code) return null;
+  const userId = cookieUserId(req);
+  if (!userId || userId !== data.userId) return null;
+  if (!(await isProjectMember(userId, data.projectId))) return null;
+  return { projectId: data.projectId, userId };
+};
+
+const getSlackAuthUrl = async (req, res) => {
+  try {
     const clientId = process.env.SLACK_CLIENT_ID;
     if (!clientId) {
       return res.status(400).json({ error: 'SLACK_CLIENT_ID is not configured in server environment' });
     }
 
-    const redirectUri = `${process.env.SERVER_URL || 'http://localhost:5000'}/api/integrations/slack/callback`;
-    const state = JSON.stringify({ projectId, userId: req.user.userId });
+    const state = await issueIntegrationState(req, res, 'slack');
+    if (!state) return;
 
+    const redirectUri = `${process.env.SERVER_URL || 'http://localhost:5000'}/api/integrations/slack/callback`;
     const url = `https://slack.com/oauth/v2/authorize?client_id=${clientId}&scope=chat:write,incoming-webhook,commands&redirect_uri=${encodeURIComponent(redirectUri)}&state=${encodeURIComponent(state)}`;
     res.json({ url });
   } catch (err) {
@@ -24,18 +62,13 @@ const getSlackAuthUrl = (req, res) => {
 
 const handleSlackCallback = async (req, res) => {
   try {
-    const { code, state } = req.query;
-    let parsedState = {};
-    if (state) {
-      try { parsedState = JSON.parse(state); } catch (e) {}
-    }
+    const verified = await verifyIntegrationCallback(req, 'slack');
+    if (!verified) return res.redirect(`${clientUrl()}/projects?integration_error=slack`);
+    const { projectId, userId } = verified;
 
-    const { projectId, userId } = parsedState;
-    const targetUserId = userId || req.user?.userId;
+    const slackData = await exchangeSlackCode(req.query.code);
 
-    const slackData = await exchangeSlackCode(code);
-
-    const integration = await prisma.integration.create({
+    await prisma.integration.create({
       data: {
         type: 'SLACK',
         name: slackData.teamName || 'Slack Workspace',
@@ -44,28 +77,27 @@ const handleSlackCallback = async (req, res) => {
         channelId: slackData.channelId,
         channelName: slackData.channelName,
         events: ['TASK_CREATED', 'TASK_UPDATED', 'DEADLINE'],
-        projectId: projectId || null,
-        userId: targetUserId,
+        projectId,
+        userId,
       },
     });
 
-    const clientUrl = process.env.CLIENT_URL || 'http://localhost:5173';
-    res.redirect(`${clientUrl}/projects/${projectId || ''}?integration_success=slack`);
+    res.redirect(`${clientUrl()}/projects/${projectId}?integration_success=slack`);
   } catch (err) {
     console.error('Slack OAuth callback error:', err);
-    const clientUrl = process.env.CLIENT_URL || 'http://localhost:5173';
-    res.redirect(`${clientUrl}/projects?integration_error=slack`);
+    res.redirect(`${clientUrl()}/projects?integration_error=slack`);
   }
 };
 
-const getGoogleCalendarAuth = (req, res) => {
+const getGoogleCalendarAuth = async (req, res) => {
   try {
     if (!process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET) {
       return res.status(400).json({ error: 'GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET must be configured' });
     }
 
-    const { projectId } = req.query;
-    const state = JSON.stringify({ projectId, userId: req.user.userId });
+    const state = await issueIntegrationState(req, res, 'google_calendar');
+    if (!state) return;
+
     const url = getGoogleCalendarAuthUrl(state);
     res.json({ url });
   } catch (err) {
@@ -76,16 +108,11 @@ const getGoogleCalendarAuth = (req, res) => {
 
 const handleGoogleCalendarCallback = async (req, res) => {
   try {
-    const { code, state } = req.query;
-    let parsedState = {};
-    if (state) {
-      try { parsedState = JSON.parse(state); } catch (e) {}
-    }
+    const verified = await verifyIntegrationCallback(req, 'google_calendar');
+    if (!verified) return res.redirect(`${clientUrl()}/projects?integration_error=google_calendar`);
+    const { projectId, userId } = verified;
 
-    const { projectId, userId } = parsedState;
-    const targetUserId = userId || req.user?.userId;
-
-    const tokens = await exchangeGoogleCalendarCode(code);
+    const tokens = await exchangeGoogleCalendarCode(req.query.code);
 
     await prisma.integration.create({
       data: {
@@ -94,20 +121,17 @@ const handleGoogleCalendarCallback = async (req, res) => {
         encryptedAccessToken: encryptToken(tokens.access_token),
         encryptedRefreshToken: tokens.refresh_token ? encryptToken(tokens.refresh_token) : null,
         events: ['DEADLINE'],
-        projectId: projectId || null,
-        userId: targetUserId,
+        projectId,
+        userId,
       },
     });
 
-    const clientUrl = process.env.CLIENT_URL || 'http://localhost:5173';
-    res.redirect(`${clientUrl}/projects/${projectId || ''}?integration_success=google_calendar`);
+    res.redirect(`${clientUrl()}/projects/${projectId}?integration_success=google_calendar`);
   } catch (err) {
     console.error('Google Calendar callback error:', err);
-    const clientUrl = process.env.CLIENT_URL || 'http://localhost:5173';
-    res.redirect(`${clientUrl}/projects?integration_error=google_calendar`);
+    res.redirect(`${clientUrl()}/projects?integration_error=google_calendar`);
   }
 };
-
 const getProjectIntegrations = async (req, res) => {
   try {
     const { projectId } = req.params;
