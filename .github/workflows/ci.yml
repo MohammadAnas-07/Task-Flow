@@ -16,6 +16,24 @@ jobs:
     defaults:
       run:
         working-directory: server
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          # Throwaway CI-only credentials; the container lives for this job only.
+          POSTGRES_USER: taskflow
+          POSTGRES_PASSWORD: taskflow
+          POSTGRES_DB: taskflow_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U taskflow -d taskflow_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://taskflow:taskflow@localhost:5432/taskflow_test
+      RUN_DB_TESTS: '1'
     steps:
       - uses: actions/checkout@v4
 
@@ -26,6 +44,9 @@ jobs:
           cache-dependency-path: server/package-lock.json
 
       - run: npm ci
+      - run: npx prisma generate
+      # No prisma/migrations folder yet, so sync the schema directly. Switch to `migrate deploy` once migrations exist.
+      - run: npx prisma db push --skip-generate
       - run: npm run lint
       - run: npm test
       - name: Audit dependencies (high+)
