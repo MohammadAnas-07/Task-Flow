@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import toast from 'react-hot-toast';
 import { Mail, Lock, Eye, EyeOff, Github } from 'lucide-react';
@@ -14,6 +14,18 @@ export default function Login() {
   const [loading, setLoading] = useState(false);
   const { login } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+
+  // Errors from the OAuth login redirect
+  useEffect(() => {
+    const error = searchParams.get('error');
+    if (!error) return;
+    const messages = {
+      account_exists: 'An account with this email already exists. Sign in with your password first, then link this provider.',
+      email_unverified: 'Your email with this provider is not verified.',
+    };
+    toast.error(messages[error] || 'Sign-in failed. Please try again.', { id: 'oauth-error' });
+  }, [searchParams]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();

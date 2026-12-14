@@ -1,0 +1,147 @@
+const request = require('supertest');
+const express = require('express');
+const cookieParser = require('cookie-parser');
+const jwt = require('jsonwebtoken');
+
+jest.mock('axios');
+jest.mock('../lib/prisma', () => ({
+  user: { findUnique: jest.fn(), findFirst: jest.fn(), create: jest.fn(), update: jest.fn() },
+}));
+
+const axios = require('axios');
+const prisma = require('../lib/prisma');
+
+const app = express();
+app.use(cookieParser());
+app.use('/api/auth', require('../routes/auth.routes'));
+
+let users;
+const matches = (u, where) => Object.entries(where).every(([k, v]) => u[k] === v);
+
+const googleProfile = (over = {}) => ({ id: 'g-1', email: 'alice@example.com', verified_email: true, name: 'Alice', picture: 'pic', ...over });
+
+const mockGoogle = (profile) => {
+  axios.post.mockResolvedValue({ data: { access_token: 'at' } });
+  axios.get.mockResolvedValue({ data: profile });
+};
+
+const mockGithub = (emails) => {
+  axios.post.mockResolvedValue({ data: { access_token: 'at' } });
+  axios.get.mockImplementation(async (url) =>
+    url.endsWith('/user/emails') ? { data: emails } : { data: { id: 77, login: 'alice', name: 'Alice', avatar_url: 'pic' } });
+};
+
+const tokenCookie = (res) => (res.headers['set-cookie'] || []).find((c) => c.startsWith('token=') && !c.startsWith('token=;'));
+
+// Starts the login flow and returns the callback request with the issued state and browser cookie.
+const startFlow = async (provider, { cookie, query = '' } = {}) => {
+  let req = request(app).get(`/api/auth/${provider}${query}`);
+  if (cookie) req = req.set('Cookie', cookie);
+  const start = await req;
+  const state = new URL(start.headers.location).searchParams.get('state');
+  const cookies = (start.headers['set-cookie'] || []).map((c) => c.split(';')[0]);
+  if (cookie) cookies.push(cookie);
+  return { state, cookies };
+};
+
+const callback = (provider, state, cookies = []) =>
+  request(app).get(`/api/auth/${provider}/callback?code=c&state=${encodeURIComponent(state || '')}`).set('Cookie', cookies);
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  users = [];
+  prisma.user.findUnique.mockImplementation(async ({ where }) => users.find((u) => matches(u, where)) || null);
+  prisma.user.findFirst.mockImplementation(async ({ where }) => users.find((u) => matches(u, where)) || null);
+  prisma.user.create.mockImplementation(async ({ data }) => {
+    const u = { id: `u${users.length + 1}`, ...data };
+    users.push(u);
+    return u;
+  });
+  prisma.user.update.mockImplementation(async ({ where, data }) => Object.assign(users.find((u) => u.id === where.id), data));
+});
+
+describe('OAuth login state', () => {
+  test('login start issues a state bound to a browser cookie', async () => {
+    const { state, cookies } = await startFlow('google');
+    expect(state).toBeTruthy();
+    expect(cookies.some((c) => c.startsWith('oauth_state='))).toBe(true);
+  });
+
+  test('callback without state does not log in', async () => {
+    mockGoogle(googleProfile());
+    const res = await callback('google', null);
+    expect(tokenCookie(res)).toBeUndefined();
+    expect(res.headers.location).toContain('error=');
+  });
+
+  test('callback with a state from a different browser does not log in', async () => {
+    mockGoogle(googleProfile());
+    const { state } = await startFlow('google');
+    const res = await callback('google', state, []);
+    expect(tokenCookie(res)).toBeUndefined();
+  });
+});
+
+describe('OAuth login account handling', () => {
+  test('new user with verified email is created and logged in', async () => {
+    mockGoogle(googleProfile());
+    const { state, cookies } = await startFlow('google');
+    const res = await callback('google', state, cookies);
+    expect(tokenCookie(res)).toBeDefined();
+    expect(users).toHaveLength(1);
+    expect(users[0]).toMatchObject({ provider: 'google', providerId: 'g-1' });
+  });
+
+  test('unverified Google email is rejected', async () => {
+    mockGoogle(googleProfile({ verified_email: false }));
+    const { state, cookies } = await startFlow('google');
+    const res = await callback('google', state, cookies);
+    expect(tokenCookie(res)).toBeUndefined();
+    expect(prisma.user.create).not.toHaveBeenCalled();
+  });
+
+  test('unverified GitHub primary email is rejected', async () => {
+    mockGithub([{ email: 'alice@example.com', primary: true, verified: false }, { email: 'other@example.com', primary: false, verified: true }]);
+    const { state, cookies } = await startFlow('github');
+    const res = await callback('github', state, cookies);
+    expect(tokenCookie(res)).toBeUndefined();
+    expect(prisma.user.create).not.toHaveBeenCalled();
+  });
+
+  test('existing password account with the same email is not linked or logged in', async () => {
+    users.push({ id: 'pw', email: 'alice@example.com', password: 'hash', provider: 'email', providerId: null });
+    mockGoogle(googleProfile());
+    const { state, cookies } = await startFlow('google');
+    const res = await callback('google', state, cookies);
+    expect(tokenCookie(res)).toBeUndefined();
+    expect(res.headers.location).toContain('error=account_exists');
+    expect(users[0]).toMatchObject({ provider: 'email', providerId: null });
+  });
+
+  test('returning OAuth user logs in', async () => {
+    users.push({ id: 'g', email: 'alice@example.com', provider: 'google', providerId: 'g-1' });
+    mockGoogle(googleProfile());
+    const { state, cookies } = await startFlow('google');
+    const res = await callback('google', state, cookies);
+    expect(jwt.decode(tokenCookie(res).split(';')[0].slice(6)).userId).toBe('g');
+  });
+
+  test('account linked under an older provider label still logs in by provider id', async () => {
+    users.push({ id: 'legacy', email: 'alice@example.com', provider: 'github', providerId: 'g-1' });
+    mockGoogle(googleProfile());
+    const { state, cookies } = await startFlow('google');
+    const res = await callback('google', state, cookies);
+    expect(jwt.decode(tokenCookie(res).split(';')[0].slice(6)).userId).toBe('legacy');
+  });
+
+  test('logged-in password user can explicitly link a provider', async () => {
+    users.push({ id: 'pw', email: 'alice@example.com', password: 'hash', provider: 'email', providerId: null });
+    mockGoogle(googleProfile());
+    const session = `token=${jwt.sign({ userId: 'pw' }, process.env.JWT_SECRET)}`;
+    const { state, cookies } = await startFlow('google', { cookie: session, query: '?link=1' });
+    const res = await callback('google', state, cookies);
+    expect(res.headers.location).not.toContain('error=');
+    expect(users).toHaveLength(1);
+    expect(users[0]).toMatchObject({ id: 'pw', provider: 'google', providerId: 'g-1' });
+  });
+});
