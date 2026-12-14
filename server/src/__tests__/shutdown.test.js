@@ -25,6 +25,12 @@ describe('graceful shutdown', () => {
     expect(calls).toEqual(['server.close', 'flushAll', 'io.close', 'prisma.$disconnect', 'flushReports', 'exit:0']);
   });
 
+  it('does not wait for server.close (open websockets keep it pending) before flushing', async () => {
+    const { deps, calls } = makeDeps({ server: { close: jest.fn() } }); // callback never fires
+    await createShutdown(deps)('SIGTERM');
+    expect(calls).toEqual(['flushAll', 'io.close', 'prisma.$disconnect', 'flushReports', 'exit:0']);
+  });
+
   it('runs once even if a second signal arrives mid-shutdown', async () => {
     const { deps } = makeDeps();
     const shutdown = createShutdown(deps);

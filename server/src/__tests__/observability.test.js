@@ -1,3 +1,4 @@
+const Sentry = require('@sentry/node');
 const { Writable } = require('stream');
 const { scrub, scrubEvent, scrubBreadcrumb } = require('../lib/scrub');
 const { createLogger, requestContext } = require('../lib/logger');
@@ -84,5 +85,17 @@ describe('logger', () => {
     log.info('outside');
     expect(lines[0].reqId).toBe('req-123');
     expect(lines[1].reqId).toBeUndefined();
+  });
+
+  it('reports logged errors to Sentry once, but not pino-http request-finished lines', () => {
+    const spy = jest.spyOn(Sentry, 'captureException').mockImplementation(() => {});
+    const { log } = capture();
+    const err = new Error('db down');
+    log.error({ err }, 'Get tasks error');
+    log.error({ err: new Error('failed with status code 500'), res: { statusCode: 500 } }, 'request errored');
+    log.warn({ err: new Error('busy') }, 'not an error level');
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy).toHaveBeenCalledWith(err);
+    spy.mockRestore();
   });
 });
