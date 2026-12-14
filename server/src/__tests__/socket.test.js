@@ -1,9 +1,10 @@
 const http = require('http');
 const express = require('express');
-const jwt = require('jsonwebtoken');
+const { signToken } = require('../lib/token');
 const { io: Client } = require('socket.io-client');
 
 jest.mock('../lib/prisma', () => ({
+  user: { findUnique: jest.fn().mockResolvedValue({ tokenVersion: 0 }) },
   project: { findUnique: jest.fn() },
   projectMember: { findUnique: jest.fn() },
   task: { findUnique: jest.fn() },
@@ -28,8 +29,8 @@ describe('Socket.io Real-time Event Handlers', () => {
 
   beforeAll((done) => {
     process.env.JWT_SECRET = JWT_SECRET;
-    token1 = jwt.sign(user1, JWT_SECRET);
-    token2 = jwt.sign(user2, JWT_SECRET);
+    token1 = signToken({ id: user1.userId });
+    token2 = signToken({ id: user2.userId });
 
     // user-2 owns project-123 (and its task task-collab-1); user-1 has no relation to it
     prisma.project.findUnique.mockImplementation(async ({ where }) => {

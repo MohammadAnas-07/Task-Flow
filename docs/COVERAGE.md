@@ -113,7 +113,7 @@ The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
 | `A5` | Ordering -1 items (number validation) | TODO | Chunk 4 |
 | `A6` | Faking a payment | NOT APPLICABLE: owner decision 2026-12-14, no paid plans. Re-open (Chunk 43) if plans are sold | Chunk 43 |
 | `A7` | Coupon/credit redeemed 100x (race) | NOT APPLICABLE: owner decision 2026-12-14, no paid plans. Re-open (Chunk 43) if plans are sold | Chunk 43 |
-| `A8` | Mass assignment at signup/profile | TODO | Chunk 3 |
+| `A8` | Mass assignment at signup/profile | DONE. Signup and profile update write only allow-listed fields; new users get the default role. Tests: `auth.test.js` (Mass assignment) | Chunk 3 |
 | `A9` | Guessing login/reset/invite codes | TODO | Chunk 23 |
 | `A10` | Prompt-injecting the AI | TODO. Existing Gemini features need hardening | Chunk 21 |
 | `A11` | Script in username (XSS) | TODO | Chunk 4 |
@@ -131,12 +131,12 @@ The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
 | `B4` | File upload validation | NOT APPLICABLE now: no upload routes. Re-check in Chunk 41 | Chunk 41 |
 | `B5` | Object-level authz on every endpoint | DONE. Endpoint authz table above. Tests: `authz.test.js`, `socket.test.js`, `export.test.js` | Chunk 1 |
 | `B6` | Rate limiting | TODO | Chunk 4 |
-| `B7` | JWT secret, short life, refresh, revoke | TODO | Chunk 3 |
+| `B7` | JWT secret, short life, refresh, revoke | Partial: secret from env (Chunk 1); 1-day token, revocation via `User.tokenVersion` (bumped on logout). No refresh flow yet; no password change/reset endpoint exists (must bump `tokenVersion` when added). Tests: `auth.test.js`, `token.db.test.js` | Chunk 3 |
 | `B8` | API secrets server-side | DONE. Gemini, Resend, OAuth and Slack secrets used only in `server/`; client bundle holds no keys (gitleaks dir scan) | Chunk 2 |
-| `B9` | Secure password hashing | TODO. Partial: bcryptjs 12 rounds (auth.controller.js). Confirm and mark DONE | Chunk 3 |
+| `B9` | Secure password hashing | DONE. bcrypt cost 12; lower-cost hashes are upgraded on login. Tests: `auth.test.js` (Password hashing) | Chunk 3 |
 | `B10` | MFA | TODO. Owner decision: MFA required for project admins only | Chunk 25 |
 | `B11` | Tight CORS | TODO | Chunk 4 |
-| `B12` | No auth tokens in browser storage | TODO. Partial: httpOnly cookie; no localStorage tokens found. Confirm | Chunk 3 |
+| `B12` | No auth tokens in browser storage | DONE. Session JWT only in an httpOnly cookie (Secure + SameSite=None in production, Lax in dev); never in a response body; client uses no browser storage. Tests: `auth.test.js` (Session cookie) | Chunk 3 |
 | `B13` | Server-side permissions | DONE. All checks server-side (`requireRole`, `lib/access.js`). Tests: `authz.test.js` | Chunk 1 |
 | `B14` | Row-level security | NOT APPLICABLE now: owner decision 2026-12-14, no RLS; app-layer authz + attack tests. Re-check in Chunk 41 | Chunk 41 |
 | `B15` | Webhook signatures | TODO | Chunk 18 |
@@ -146,8 +146,8 @@ The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
 | `B18b` | Sensitive data out of logs | TODO | Chunk 5 |
 | `B19` | Dependency audit | Partial: `npm audit --audit-level=high` in CI. Server 0 high/critical (audit fix + overrides for `effect`, `deepmerge-ts` under prisma). Client 2 high need majors (react-router-dom 7, vite 8); client audit step non-blocking until approved | Chunk 2 |
 | `B20` | Server-side schema validation | TODO | Chunk 4 |
-| `B21` | Login rate limit per account+IP | TODO | Chunk 3 |
-| `B22` | Hash, never encrypt, passwords | TODO | Chunk 3 |
+| `B21` | Login rate limit per account+IP | DONE. Per-IP limiter on signup/login plus a per-account limiter on failed logins (5 per 15 min). Tests: `auth.test.js` | Chunk 3 |
+| `B22` | Hash, never encrypt, passwords | DONE. Passwords are only hashed (bcrypt), never encrypted; no fast hashes. Tests: `auth.test.js` | Chunk 3 |
 | `B23` | Generic errors | TODO | Chunk 4 |
 | `B24` | Final API key scan | DONE. gitleaks: full history clean; CI job scans every PR/push; pre-commit hook blocks staged secrets | Chunk 2 |
 | `B25` | Automated security tests + scanner | TODO | Chunk 41 |
@@ -167,13 +167,13 @@ The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
 | `C5` | GraphQL aliases | NOT APPLICABLE: no GraphQL. Re-check in Chunk 41 | Chunk 41 |
 | `C6` | 2FA code replay | TODO | Chunk 25 |
 | `C7` | ReDoS | TODO | Chunk 4 |
-| `C8` | JWT algorithm confusion | TODO | Chunk 3 |
+| `C8` | JWT algorithm confusion | DONE. `server/src/lib/token.js` pins HS256 on sign and verify and checks `iss`/`aud`; all JWT use goes through it. Tests: `auth.test.js` (JWT hardening) | Chunk 3 |
 | `C9` | Request smuggling | TODO | Chunk 40 |
 | `C10` | Cache poisoning | TODO | Chunk 4 |
 | `C11` | Spoofed IP header | TODO | Chunk 4 |
 | `C12` | Views bypass RLS | NOT APPLICABLE now: no RLS, no views or SECURITY DEFINER functions. Re-check in Chunk 41 | Chunk 41 |
-| `C13` | Math.random tokens | TODO. No Math.random found; add crypto source for new tokens | Chunk 3 |
-| `C14` | Timing attacks | TODO | Chunk 3 |
+| `C13` | Math.random tokens | DONE. No `Math.random` in app code; server ESLint rule `no-restricted-properties` makes it an error | Chunk 3 |
+| `C14` | Timing attacks | DONE. Uniform login path (dummy bcrypt compare, identical error); constant-time compare for OAuth state MACs and nonces (`safeEqual`). Tests: `auth.test.js` | Chunk 3 |
 | `C15` | Padding oracle | TODO | Chunk 17 |
 | `C16` | Prototype pollution | TODO | Chunk 4 |
 | `C17` | Template injection / eval | TODO. No eval/new Function found; templating rule for workflow vars | Chunk 10 |

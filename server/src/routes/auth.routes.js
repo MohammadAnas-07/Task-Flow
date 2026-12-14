@@ -15,8 +15,20 @@ const authRateLimiter = rateLimit({
   message: { error: 'Too many attempts from this IP. Please try again in 15 minutes.' },
 });
 
+// Throttle failed logins per account, whatever IP they come from. Runs after validation so the email is normalized.
+// shortcut: anyone can lock a known email out for one window; add CAPTCHA or email unlock if that is abused.
+const accountLoginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  skipSuccessfulRequests: true,
+  keyGenerator: (req) => `login:${req.body.email}`,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many failed attempts for this account. Please try again in 15 minutes.' },
+});
+
 router.post('/signup', authRateLimiter, signupValidator, validate, signup);
-router.post('/login', authRateLimiter, loginValidator, validate, login);
+router.post('/login', authRateLimiter, loginValidator, validate, accountLoginLimiter, login);
 router.post('/logout', logout);
 router.get('/me', authMiddleware, me);
 router.put('/profile', authMiddleware, updateProfileValidator, validate, updateProfile);

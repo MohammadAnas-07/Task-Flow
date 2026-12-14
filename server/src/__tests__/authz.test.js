@@ -1,11 +1,12 @@
 const request = require('supertest');
 const express = require('express');
 const cookieParser = require('cookie-parser');
-const jwt = require('jsonwebtoken');
+const { signToken } = require('../lib/token');
 const fs = require('fs');
 const path = require('path');
 
 jest.mock('../lib/prisma', () => ({
+  user: { findUnique: jest.fn().mockResolvedValue({ tokenVersion: 0 }) },
   project: { findUnique: jest.fn() },
   projectMember: { findUnique: jest.fn(), findFirst: jest.fn() },
   task: { findFirst: jest.fn(), findUnique: jest.fn(), findMany: jest.fn(), update: jest.fn() },
@@ -40,7 +41,7 @@ const { EXPORTS_DIR } = require('../services/export.service');
 
 // Project p1: "owner" owns it, "member" is a member, "outsider" has no relation.
 let members;
-const auth = (userId) => `token=${jwt.sign({ userId }, process.env.JWT_SECRET)}`;
+const auth = (userId) => `token=${signToken({ id: userId })}`;
 
 const app = express();
 app.use(express.json());

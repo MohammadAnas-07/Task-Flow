@@ -1,5 +1,5 @@
 const { Server } = require('socket.io');
-const jwt = require('jsonwebtoken');
+const { verifyToken } = require('./token');
 const cookie = require('cookie');
 const prisma = require('./prisma');
 const { isProjectMember } = require('./access');
@@ -16,7 +16,7 @@ const initSocket = (server, allowedOrigins) => {
   });
 
   // Socket Authentication Middleware
-  io.use((socket, next) => {
+  io.use(async (socket, next) => {
     try {
       let token = null;
 
@@ -35,8 +35,9 @@ const initSocket = (server, allowedOrigins) => {
         return next(new Error('Authentication error: No token provided'));
       }
 
-      const decoded = jwt.verify(token, process.env.JWT_SECRET);
-      socket.user = decoded; // { userId, email, name, ... }
+      const decoded = await verifyToken(token);
+      if (!decoded) return next(new Error('Authentication error: Invalid token'));
+      socket.user = decoded; // { userId, tv, iss, aud, iat, exp }
       next();
     } catch (err) {
       console.error('Socket auth error:', err.message);
@@ -119,6 +120,11 @@ const getIO = () => {
   return io;
 };
 
+// Drops live sockets of a user whose tokens were revoked (logout bumps tokenVersion).
+const disconnectUserSockets = (userId) => {
+  if (io && userId) io.in(`user:${userId}`).disconnectSockets(true);
+};
+
 const emitToUser = (userId, event, payload) => {
   if (io && userId) {
     io.to(`user:${userId}`).emit(event, payload);
@@ -141,6 +147,7 @@ module.exports = {
   initSocket,
   getIO,
   emitToUser,
+  disconnectUserSockets,
   emitToProject,
   emitToTask,
 };

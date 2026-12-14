@@ -1,4 +1,4 @@
-const jwt = require('jsonwebtoken');
+const { verifyToken } = require('../lib/token');
 const prisma = require('../lib/prisma');
 const { encryptToken } = require('../lib/crypto');
 const { isProjectMember } = require('../lib/access');
@@ -9,13 +9,7 @@ const { getGoogleCalendarAuthUrl, exchangeGoogleCalendarCode } = require('../ser
 const clientUrl = () => process.env.CLIENT_URL || 'http://localhost:5173';
 
 // Logged-in user from the auth cookie, or null. Callbacks redirect instead of returning 401 JSON.
-const cookieUserId = (req) => {
-  try {
-    return jwt.verify(req.cookies?.token, process.env.JWT_SECRET).userId;
-  } catch {
-    return null;
-  }
-};
+const cookieUserId = async (req) => (await verifyToken(req.cookies?.token))?.userId || null;
 
 // Issues a signed, single-use state bound to the caller and a project they belong to.
 const issueIntegrationState = async (req, res, purpose) => {
@@ -35,7 +29,7 @@ const issueIntegrationState = async (req, res, purpose) => {
 const verifyIntegrationCallback = async (req, purpose) => {
   const data = consumeState(req.query.state, purpose);
   if (!data || !req.query.code) return null;
-  const userId = cookieUserId(req);
+  const userId = await cookieUserId(req);
   if (!userId || userId !== data.userId) return null;
   if (!(await isProjectMember(userId, data.projectId))) return null;
   return { projectId: data.projectId, userId };

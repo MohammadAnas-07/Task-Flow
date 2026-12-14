@@ -2,6 +2,7 @@ const request = require('supertest');
 const express = require('express');
 const cookieParser = require('cookie-parser');
 const jwt = require('jsonwebtoken');
+const { signToken } = require('../lib/token');
 
 jest.mock('axios');
 jest.mock('../lib/prisma', () => ({
@@ -163,13 +164,21 @@ describe('OAuth login account handling', () => {
   });
 
   test('logged-in password user can explicitly link a provider', async () => {
-    users.push({ id: 'pw', email: 'alice@example.com', password: 'hash', provider: 'email', providerId: null });
+    users.push({ id: 'pw', email: 'alice@example.com', password: 'hash', provider: 'email', providerId: null, tokenVersion: 0 });
     mockGoogle(googleProfile());
-    const session = `token=${jwt.sign({ userId: 'pw' }, process.env.JWT_SECRET)}`;
+    const session = `token=${signToken({ id: 'pw', tokenVersion: 0 })}`;
     const { state, cookies } = await startFlow('google', { cookie: session, query: '?link=1' });
     const res = await callback('google', state, cookies);
     expect(res.headers.location).not.toContain('error=');
     expect(users).toHaveLength(1);
     expect(users[0]).toMatchObject({ id: 'pw', provider: 'google', providerId: 'g-1' });
+  });
+
+  test('link flow redirects with an error when the session lookup fails', async () => {
+    prisma.user.findUnique.mockRejectedValueOnce(new Error('db down'));
+    const session = `token=${signToken({ id: 'pw', tokenVersion: 0 })}`;
+    const res = await request(app).get('/api/auth/google?link=1').set('Cookie', session);
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toContain('error=oauth_failed');
   });
 });

@@ -1,11 +1,12 @@
 const request = require('supertest');
 const express = require('express');
 const cookieParser = require('cookie-parser');
-const jwt = require('jsonwebtoken');
+const { signToken } = require('../lib/token');
 const fs = require('fs');
 const path = require('path');
 
 jest.mock('../lib/prisma', () => ({
+  user: { findUnique: jest.fn().mockResolvedValue({ tokenVersion: 0 }) },
   exportJob: { findFirst: jest.fn() },
   projectMember: { findFirst: jest.fn() },
 }));
@@ -21,7 +22,7 @@ describe('GET /api/exports/download/:fileName authorization', () => {
   let app;
 
   const makeToken = (userId) =>
-    jwt.sign({ userId, email: `${userId}@example.com` }, JWT_SECRET);
+    signToken({ id: userId });
 
   beforeAll(() => {
     process.env.JWT_SECRET = JWT_SECRET;
