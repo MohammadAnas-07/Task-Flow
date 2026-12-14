@@ -1,4 +1,5 @@
 require('dotenv').config();
+require('./config/env').validateEnv();
 const http = require('http');
 const express = require('express');
 const cors = require('cors');
@@ -41,9 +42,6 @@ app.use(cors({
 app.use(express.json());
 app.use(cookieParser());
 
-// Serve static exports folder
-app.use('/public', express.static('public'));
-
 // HTTP Server & Socket.io initialization
 const server = http.createServer(app);
 const io = initSocket(server, allowedOrigins);
@@ -52,14 +50,6 @@ const io = initSocket(server, allowedOrigins);
 io.on('connection', (socket) => {
   registerYjsSocketHandlers(io, socket);
 });
-
-// Periodic check for upcoming task deadlines (every 10 minutes)
-setInterval(() => {
-  checkApproachingDueDates();
-}, 10 * 60 * 1000);
-
-// Run initial check on startup
-checkApproachingDueDates();
 
 // Routes
 app.use('/api/auth', authRoutes);
@@ -94,8 +84,19 @@ app.use((err, req, res, next) => {
 
 const PORT = process.env.PORT || 5000;
 
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`Server running with Socket.io on port ${PORT}`);
-});
+// Start only when run directly, so tests can import the app without side effects
+if (require.main === module) {
+  // Periodic check for upcoming task deadlines (every 10 minutes)
+  setInterval(() => {
+    checkApproachingDueDates();
+  }, 10 * 60 * 1000);
+
+  // Run initial check on startup
+  checkApproachingDueDates();
+
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log(`Server running with Socket.io on port ${PORT}`);
+  });
+}
 
 module.exports = { app, server };
