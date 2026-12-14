@@ -20,9 +20,49 @@ The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
 - Users: India primary (DPDP Act 2023).
 
 ## Security findings
-- The Chunk 0 audit found critical authorization and authentication gaps. They are fixed in Chunk 1 (attack test first for each).
-- Details (file:line, endpoint table with gaps) are kept out of the public repo, in the gitignored `docs/SECURITY_FINDINGS.local.md`.
-- Chunk 1 publishes the endpoint authz table here (`B5`, `O17`) once the fixes are merged.
+- The Chunk 0 audit found critical authorization and authentication gaps. Chunk 1 fixes them, with an attack test for each.
+- Remaining non-critical findings stay in the gitignored `docs/SECURITY_FINDINGS.local.md` until their chunk ships.
+
+## Endpoint authz table (`B5`, `O17`)
+"auth" = valid JWT cookie (`auth.middleware`). "member" = project owner or `ProjectMember` (`requireRole('ADMIN','MEMBER')` on HTTP, `lib/access.isProjectMember` elsewhere). "admin" = owner or ADMIN member (`requireRole('ADMIN')`). Tests: `server/src/__tests__/{authz,oauthLogin,socket,export,env}.test.js`.
+
+| Method | Path / event | Check |
+|---|---|---|
+| POST | /api/auth/signup, /api/auth/login | public; rate limit (10 per 15 min per IP); validators |
+| POST | /api/auth/logout | public (clears own cookie) |
+| GET | /api/auth/me | auth |
+| PUT | /api/auth/profile | auth; own user only |
+| GET | /api/auth/google, /api/auth/github | public; issues signed single-use state bound to an `oauth_state` browser cookie; `?link=1` requires auth |
+| GET | /api/auth/google/callback, /api/auth/github/callback | state signature, expiry, single use and browser cookie; provider-verified email only; match by provider id; no silent link by email |
+| GET | /api/projects | auth; lists only projects the user owns or belongs to |
+| POST | /api/projects | auth; validators |
+| GET | /api/projects/:id | auth; member (controller) |
+| PUT, DELETE | /api/projects/:id | auth; admin |
+| POST, DELETE | /api/projects/:id/members[/:userId] | auth; admin |
+| GET | /api/projects/:id/activity | auth; member (controller) |
+| GET, POST | /api/projects/:projectId/tasks | auth; member; assignee must be a member |
+| PUT | /api/projects/:projectId/tasks/:taskId | auth; member; task must be in project; admin or assignee; new assignee must be a member |
+| DELETE | /api/projects/:projectId/tasks/:taskId | auth; admin; task must be in project |
+| GET, POST | /api/projects/:projectId/tasks/:taskId/comments | auth; member; task must be in project |
+| GET, POST | /api/projects/:projectId/saved-views | auth; member; own views only |
+| DELETE | /api/projects/:projectId/saved-views/:viewId | auth; member; own view only |
+| GET | /api/integrations/slack/authorize, /google-calendar/authorize | auth; member of `projectId`; issues signed single-use state |
+| GET | /api/integrations/slack/callback, /google/callback, /google-calendar/callback | state signature, expiry and single use; auth cookie user must equal state user; member re-checked |
+| GET | /api/integrations/projects/:projectId | auth; own integrations only |
+| PUT, DELETE | /api/integrations/:id[/events] | auth; own integration only |
+| POST | /api/exports/projects/:projectId | auth; member |
+| GET | /api/exports/download/:fileName | auth; job must exist; requester must be a member of the export's project. No static file serving. |
+| GET | /api/dashboard, /api/dashboard/tasks | auth; own data only |
+| GET | /api/analytics/insights | auth; own projects only |
+| GET | /api/search | auth; own projects only |
+| GET, PUT, DELETE | /api/notifications[/...] | auth; own notifications only |
+| POST | /api/ai/meeting-notes | auth |
+| GET | / | public health check |
+| socket | connect | JWT (cookie or handshake token) |
+| socket | join_project, join_task | member of the project (task looked up) |
+| socket | task:collab_join | member of the task's project |
+| socket | task:collab_update, task:presence | only sockets admitted by `task:collab_join` |
+| socket | leave_*, task:collab_leave, disconnect | own socket only |
 
 ## Migration map (BLUEPRINT → real files)
 
@@ -66,8 +106,8 @@ The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
 
 | ID | Item | Status | Chunk |
 |---|---|---|---|
-| `A1` | /admin URL: server-side role checks | TODO. Partial: requireRole on project routes. No global admin role exists | Chunk 1 |
-| `A2` | IDOR: ownership on every read/update/delete | TODO. Gaps found in audit; details in local findings file | Chunk 1 |
+| `A1` | /admin URL: server-side role checks | DONE. Project ADMIN actions checked server-side by `requireRole`; no global admin role exists. Test: `authz.test.js` (project roles) | Chunk 1 |
+| `A2` | IDOR: ownership on every read/update/delete | DONE. See endpoint authz table. Tests: `authz.test.js`, `export.test.js`, `socket.test.js` | Chunk 1 |
 | `A3` | API key in browser | TODO | Chunk 2 |
 | `A4` | Editing the price | NOT APPLICABLE: owner decision 2026-12-14, no paid plans. Re-open (Chunk 43) if plans are sold | Chunk 43 |
 | `A5` | Ordering -1 items (number validation) | TODO | Chunk 4 |
@@ -89,7 +129,7 @@ The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
 | `B2` | XSS | TODO | Chunk 4 |
 | `B3` | CSRF | TODO | Chunk 4 |
 | `B4` | File upload validation | NOT APPLICABLE now: no upload routes. Re-check in Chunk 41 | Chunk 41 |
-| `B5` | Object-level authz on every endpoint | TODO | Chunk 1 |
+| `B5` | Object-level authz on every endpoint | DONE. Endpoint authz table above. Tests: `authz.test.js`, `socket.test.js`, `export.test.js` | Chunk 1 |
 | `B6` | Rate limiting | TODO | Chunk 4 |
 | `B7` | JWT secret, short life, refresh, revoke | TODO | Chunk 3 |
 | `B8` | API secrets server-side | TODO | Chunk 2 |
@@ -97,7 +137,7 @@ The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
 | `B10` | MFA | TODO. Owner decision: MFA required for project admins only | Chunk 25 |
 | `B11` | Tight CORS | TODO | Chunk 4 |
 | `B12` | No auth tokens in browser storage | TODO. Partial: httpOnly cookie; no localStorage tokens found. Confirm | Chunk 3 |
-| `B13` | Server-side permissions | TODO | Chunk 1 |
+| `B13` | Server-side permissions | DONE. All checks server-side (`requireRole`, `lib/access.js`). Tests: `authz.test.js` | Chunk 1 |
 | `B14` | Row-level security | NOT APPLICABLE now: owner decision 2026-12-14, no RLS; app-layer authz + attack tests. Re-check in Chunk 41 | Chunk 41 |
 | `B15` | Webhook signatures | TODO | Chunk 18 |
 | `B16` | SSRF checks | TODO | Chunk 19 |
@@ -123,7 +163,7 @@ The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
 | `C1` | HTTP/2 Rapid Reset | TODO | Chunk 39 |
 | `C2` | Column truncation / max lengths | TODO | Chunk 4 |
 | `C3` | SAML bypass | NOT APPLICABLE: no SAML/SSO. Re-check in Chunk 41 | Chunk 41 |
-| `C4` | nOAuth email spoof | TODO | Chunk 1 |
+| `C4` | nOAuth email spoof | DONE. Provider-verified email required; match by provider id; no silent link by email; signed state bound to browser. Tests: `oauthLogin.test.js` | Chunk 1 |
 | `C5` | GraphQL aliases | NOT APPLICABLE: no GraphQL. Re-check in Chunk 41 | Chunk 41 |
 | `C6` | 2FA code replay | TODO | Chunk 25 |
 | `C7` | ReDoS | TODO | Chunk 4 |
@@ -138,7 +178,7 @@ The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
 | `C16` | Prototype pollution | TODO | Chunk 4 |
 | `C17` | Template injection / eval | TODO. No eval/new Function found; templating rule for workflow vars | Chunk 10 |
 | `C18` | XXE | NOT APPLICABLE now: no XML parsers. Re-check in Chunk 41 | Chunk 41 |
-| `C19` | WebSocket hijack | TODO. Socket JWT + room checks exist; Yjs events lack membership check | Chunk 1 |
+| `C19` | WebSocket hijack | DONE. Socket JWT; project membership on room and collab join; collab writes only from admitted sockets. Tests: `socket.test.js` | Chunk 1 |
 | `C20` | Unicode account takeover | TODO | Chunk 4 |
 
 ### D
@@ -300,7 +340,7 @@ The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
 | `K3` | Remove duplicate/dead code | TODO | Chunk 13 |
 | `K4` | Naming convention | TODO | Chunk 2 |
 | `K5` | Error handling everywhere | TODO | Chunk 5 |
-| `K6` | Validated env config | TODO | Chunk 1 |
+| `K6` | Validated env config | DONE. `server/src/config/env.js` fails fast at startup; no secret fallbacks. Tests: `env.test.js` | Chunk 1 |
 | `K7` | Reusable components | TODO | Chunk 32 |
 | `K8` | State management split | TODO | Chunk 13 |
 | `K9` | Docs + ARCHITECTURE | TODO. Partial: README + docs/architecture.md exist | Chunk 42 |
@@ -405,7 +445,7 @@ The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
 | `O14` | Secrets (=A13/B24) | TODO | Chunk 2 |
 | `O15` | Rate limiting (=B6) | TODO | Chunk 4 |
 | `O16` | Dependency audit (=B19) | TODO | Chunk 2 |
-| `O17` | Auth on every endpoint | TODO | Chunk 1 |
+| `O17` | Auth on every endpoint | DONE. Endpoint authz table above. Tests: `authz.test.js`, `oauthLogin.test.js` | Chunk 1 |
 | `O18` | Domain + HTTPS/HSTS | TODO | Chunk 40 |
 | `O19` | SPF/DKIM/DMARC | TODO | Chunk 40 |
 | `O20` | Password reset works (=A9) | TODO | Chunk 23 |
