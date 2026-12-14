@@ -2,8 +2,19 @@
 
 Update at the end of every chunk. Newest first.
 
-## Current state (2026-12-14, after Chunk 4)
-- Branch `chunk-4-input-headers`: input validation, headers, CSRF, rate limits. Draft PR to `main`, not merged. Chunk 3 is merged (PR #25).
+## Current state (2026-12-14, after Chunk 5)
+- Branch `chunk-5-observability`: logging, Sentry, readiness probe, graceful shutdown. Draft PR to `main`, not merged. Chunk 4 is merged.
+- Logging: `server/src/lib/logger.js` (pino + pino-http). Use `logger.info/warn/error({ err }, 'msg')`; never `console` (ESLint `no-console: error`). Request ID is server-generated, echoed as `X-Request-Id`, and added to every line by an AsyncLocalStorage mixin. `LOG_LEVEL` env overrides; test env is silent. pino-pretty only when `NODE_ENV=development` (it is a devDependency).
+- `lib/scrub.js` (server) and `client/src/lib/scrub.js` (client copy, ESM) are the one scrubber for logs and Sentry. Change both together.
+- Sentry: server init in `src/instrument.js` (required right after env validation), client in `client/src/lib/sentry.js`. Off when `SENTRY_DSN` / `VITE_SENTRY_DSN` unset. Release = `RENDER_GIT_COMMIT` (server) / `VERCEL_GIT_COMMIT_SHA` via Vite `define` (client). The logger hook is the single server capture point: any `error`/`fatal` log with an `err` is reported. Sentry's own global-handler integrations are off; `index.js` owns them. No source map upload yet.
+- Health: `GET /api/health` = liveness, no DB (keep-alive and UptimeRobot). `GET /api/health/ready` = DB check, deploy/manual use only: polling it keeps Neon awake and burns compute hours.
+- Shutdown: `lib/shutdown.js` on SIGTERM/SIGINT/uncaughtException: stop HTTP, `flushAll()` Yjs docs, `io.close()`, `prisma.$disconnect()`, Sentry flush, exit. 10s hard timeout exits 1. Second signal ignored.
+- Client tests: `npm test` in client runs `node --test` on `src/**/*.test.js` (no new dep). CI runs it.
+- CSP `connect-src` now allows `https://*.ingest.sentry.io https://*.ingest.us.sentry.io https://*.ingest.de.sentry.io`.
+- Fixed: `SocketContext.jsx` `toast.info` (does not exist) is now `toast(msg, { icon })`.
+
+## Previous state (after Chunk 4)
+- Branch `chunk-4-input-headers`: input validation, headers, CSRF, rate limits.
 - Server `npm test`: 17 suites / 189 tests with `RUN_DB_TESTS=1` (locally without a DB, 3 DB suites skip).
 - `server/src/middleware/security.middleware.js` owns: the origin allow-list (`CLIENT_URL`, plus `http://localhost:5173` outside production), the CSRF Origin/Referer check on every non-GET/HEAD/OPTIONS request, the prototype-key/query-shape/path-segment guard, `no-store` on `/api`, the rate limiters and the generic error handler. Socket.io uses the same list in `allowRequest`.
 - `trust proxy` stays 1 (Render). Express query parser is `simple` (no nested objects). JSON body limit 100kb; no urlencoded parser (nothing uses forms).
@@ -12,7 +23,6 @@ Update at the end of every chunk. Newest first.
 - Emails: `lib/userLookup.js` `normalizeEmail` (trim, NFKC, lowercase) and `findUserByEmail` (exact match, then case-insensitive and the old express-validator `normalizeEmail()` default form; more than one match returns null and logs `Email lookup matched several accounts`). `isEmailTaken` blocks signup/OAuth account creation when any candidate exists. Used by signup, login, OAuth, add-member. No schema change. Names are not lowercased.
 - Output escaping: `lib/escape.js` (HTML for emails, Slack mrkdwn, CSV formula prefix). PDF via pdfmake renders plain text.
 - Client headers live in `client/vercel.json`. CSP is `Content-Security-Policy-Report-Only` with `connect-src https://*.onrender.com wss://*.onrender.com`; switch to enforcing and pin the exact Render host once the owner confirms it. A local smoke with the same CSP enforced (API host swapped to localhost) had zero violations.
-- Known client bug (pre-existing, not Chunk 4): `SocketContext.jsx` calls `toast.info`, which react-hot-toast does not have, so `task_updated`/`comment_added` toasts throw.
 
 ## Previous state (after Chunk 3)
 - Branch `chunk-3-auth`: auth and session hardening. Merged (PR #25). Chunk 2 is merged.
