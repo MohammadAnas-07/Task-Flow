@@ -13,6 +13,7 @@ const axios = require('axios');
 const prisma = require('../lib/prisma');
 
 const app = express();
+app.set('trust proxy', 1);
 app.use(cookieParser());
 app.use('/api/auth', require('../routes/auth.routes'));
 
@@ -34,9 +35,13 @@ const mockGithub = (emails) => {
 
 const tokenCookie = (res) => (res.headers['set-cookie'] || []).find((c) => c.startsWith('token=') && !c.startsWith('token=;'));
 
+// Each request gets its own client IP so the per-IP OAuth rate limit does not trip across tests.
+let ipSeq = 0;
+const freshIp = () => `10.77.${Math.floor(++ipSeq / 250)}.${ipSeq % 250}`;
+
 // Starts the login flow and returns the callback request with the issued state and browser cookie.
 const startFlow = async (provider, { cookie, query = '' } = {}) => {
-  let req = request(app).get(`/api/auth/${provider}${query}`);
+  let req = request(app).get(`/api/auth/${provider}${query}`).set('X-Forwarded-For', freshIp());
   if (cookie) req = req.set('Cookie', cookie);
   const start = await req;
   const state = new URL(start.headers.location).searchParams.get('state');
@@ -46,7 +51,7 @@ const startFlow = async (provider, { cookie, query = '' } = {}) => {
 };
 
 const callback = (provider, state, cookies = []) =>
-  request(app).get(`/api/auth/${provider}/callback?code=c&state=${encodeURIComponent(state || '')}`).set('Cookie', cookies);
+  request(app).get(`/api/auth/${provider}/callback?code=c&state=${encodeURIComponent(state || '')}`).set('Cookie', cookies).set('X-Forwarded-For', freshIp());
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -177,7 +182,7 @@ describe('OAuth login account handling', () => {
   test('link flow redirects with an error when the session lookup fails', async () => {
     prisma.user.findUnique.mockRejectedValueOnce(new Error('db down'));
     const session = `token=${signToken({ id: 'pw', tokenVersion: 0 })}`;
-    const res = await request(app).get('/api/auth/google?link=1').set('Cookie', session);
+    const res = await request(app).get('/api/auth/google?link=1').set('X-Forwarded-For', freshIp()).set('Cookie', session);
     expect(res.status).toBe(302);
     expect(res.headers.location).toContain('error=oauth_failed');
   });

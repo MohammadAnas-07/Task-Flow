@@ -3,6 +3,7 @@ require('./config/env').validateEnv();
 const http = require('http');
 const express = require('express');
 const cors = require('cors');
+const helmet = require('helmet');
 const cookieParser = require('cookie-parser');
 
 const { initSocket } = require('./lib/socket');
@@ -22,25 +23,38 @@ const commentRoutes = require('./routes/comment.routes');
 const savedViewRoutes = require('./routes/savedView.routes');
 const integrationRoutes = require('./routes/integration.routes');
 const exportRoutes = require('./routes/export.routes');
+const {
+  allowedOrigins: getAllowedOrigins, requireAllowedOrigin, rejectUnsafeInput, noStore, limits, errorHandler,
+} = require('./middleware/security.middleware');
 
 const app = express();
 
-app.set("trust proxy", 1);
+// Render puts exactly one proxy in front of the app: req.ip is the address that proxy saw,
+// so client-sent X-Forwarded-For entries cannot spoof the rate-limit key.
+app.set('trust proxy', 1);
+// Flat query strings only: no nested objects for Prisma filters, prototype keys stay visible to the guard.
+app.set('query parser', 'simple');
+app.disable('x-powered-by');
 
-const allowedOrigins = [
-  "http://localhost:5173",
-  process.env.CLIENT_URL
-].filter(Boolean);
+const allowedOrigins = getAllowedOrigins();
 
 console.log(`CORS origins allowed: ${allowedOrigins.join(', ') || 'none (defaulting to same-origin only)'}`);
+
+// JSON API only: deny every resource type and framing.
+app.use(helmet({
+  contentSecurityPolicy: { useDefaults: false, directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] } },
+}));
 
 app.use(cors({
   origin: allowedOrigins,
   credentials: true,
 }));
 
-app.use(express.json());
+app.use('/api', limits.api, noStore);
+app.use(requireAllowedOrigin);
+app.use(express.json({ limit: '100kb' }));
 app.use(cookieParser());
+app.use(rejectUnsafeInput);
 
 // HTTP Server & Socket.io initialization
 const server = http.createServer(app);
@@ -82,10 +96,7 @@ app.use((req, res) => {
 });
 
 // Global error handler
-app.use((err, req, res, next) => {
-  console.error('Unhandled error:', err);
-  res.status(500).json({ error: 'Internal server error' });
-});
+app.use(errorHandler);
 
 const PORT = process.env.PORT || 5000;
 

@@ -13,6 +13,12 @@ const initSocket = (server, allowedOrigins) => {
       credentials: true,
     },
     transports: ['websocket', 'polling'],
+    // The cors option does not cover the websocket transport. Browsers always send Origin, so a foreign
+    // Origin is a cross-site page riding the user's cookie; clients without Origin must bring a token anyway.
+    allowRequest: (req, callback) => {
+      const origin = req.headers.origin;
+      callback(null, !origin || allowedOrigins.includes(origin));
+    },
   });
 
   // Socket Authentication Middleware

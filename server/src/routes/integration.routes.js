@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router({ mergeParams: true });
 const authMiddleware = require('../middleware/auth.middleware');
+const { limits } = require('../middleware/security.middleware');
 const {
   getSlackAuthUrl,
   handleSlackCallback,
@@ -12,13 +13,13 @@ const {
 } = require('../controllers/integration.controller');
 
 // Public OAuth Callback endpoints
-router.get('/slack/callback', handleSlackCallback);
-router.get('/google-calendar/callback', handleGoogleCalendarCallback);
-router.get('/google/callback', handleGoogleCalendarCallback);
+router.get('/slack/callback', limits.oauth, handleSlackCallback);
+router.get('/google-calendar/callback', limits.oauth, handleGoogleCalendarCallback);
+router.get('/google/callback', limits.oauth, handleGoogleCalendarCallback);
 
 // Authenticated OAuth endpoints
-router.get('/slack/authorize', authMiddleware, getSlackAuthUrl);
-router.get('/google-calendar/authorize', authMiddleware, getGoogleCalendarAuth);
+router.get('/slack/authorize', limits.oauth, authMiddleware, getSlackAuthUrl);
+router.get('/google-calendar/authorize', limits.oauth, authMiddleware, getGoogleCalendarAuth);
 
 // Project Integration Management endpoints
 router.get('/projects/:projectId', authMiddleware, getProjectIntegrations);
