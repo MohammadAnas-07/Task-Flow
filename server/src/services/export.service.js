@@ -2,8 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { parse: parseCsv } = require('json2csv');
-const pdfmakePrinter = require('pdfmake/js/Printer');
-const PdfPrinter = pdfmakePrinter.default || pdfmakePrinter || require('pdfmake');
+const pdfmake = require('pdfmake');
 const prisma = require('../lib/prisma');
 const { notifyUser } = require('./notification.service');
 const { emitToUser } = require('../lib/socket');
@@ -25,7 +24,11 @@ const fonts = {
   },
 };
 
-const printer = new PdfPrinter(fonts);
+pdfmake.setFonts(fonts);
+// Reports use only built-in fonts and text, so block all external and local file access
+pdfmake.setUrlAccessPolicy(() => false);
+const builtInFonts = new Set(Object.values(fonts.Roboto));
+pdfmake.setLocalAccessPolicy((p) => builtInFonts.has(p));
 
 /**
  * Generate CSV export content for tasks
@@ -152,15 +155,7 @@ const processExportJob = (jobId) => {
         fs.writeFileSync(filePath, csvData, 'utf8');
       } else if (job.format === 'PDF') {
         const docDef = generatePDFDocDefinition(job.project, tasks);
-        const pdfDoc = printer.createPdfKitDocument(docDef);
-        const writeStream = fs.createWriteStream(filePath);
-        pdfDoc.pipe(writeStream);
-        pdfDoc.end();
-
-        await new Promise((resolve, reject) => {
-          writeStream.on('finish', resolve);
-          writeStream.on('error', reject);
-        });
+        await pdfmake.createPdf(docDef).write(filePath);
       }
 
       // Update job status
