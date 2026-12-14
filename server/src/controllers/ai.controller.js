@@ -1,8 +1,4 @@
-const { GoogleGenAI } = require('@google/genai');
-
-const ai = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY
-});
+const { generateJson, AiBusyError } = require('../lib/gemini');
 
 const extractTasksFromNotes = async (req, res) => {
   try {
@@ -31,11 +27,9 @@ Meeting Notes:
 ${notes}
 `;
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
+    const tasks = await generateJson({
       contents: prompt,
       config: {
-        responseMimeType: "application/json",
         responseSchema: {
           type: "ARRAY",
           description: "List of tasks extracted from the meeting notes",
@@ -77,10 +71,13 @@ ${notes}
       }
     });
 
-    const tasks = JSON.parse(response.text);
-
     res.json({ tasks });
   } catch (err) {
+    if (err instanceof AiBusyError) {
+      console.warn('Extract tasks: Gemini busy');
+      if (err.retryAfter) res.set('Retry-After', String(err.retryAfter));
+      return res.status(503).json({ error: err.message });
+    }
     console.error('Extract tasks error:', err);
     res.status(500).json({ error: 'Failed to process meeting notes' });
   }
