@@ -153,7 +153,7 @@ The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
 | `B25` | Automated security tests + scanner | TODO | Chunk 41 |
 | `B26` | Load test 1k/10k users | TODO | Chunk 39 |
 | `B27` | Backups + restore test | TODO | Chunk 40 |
-| `B28` | Error monitoring | DONE: Sentry server (`instrument.js`) + client (`lib/sentry.js`), off when DSN unset, `sendDefaultPii: false`, `beforeSend` scrubber tested on both sides; logger reports every `error`/`fatal` with an `err`. Client DSN in `client/.env.production`. client verified 2026-12-14; server SENTRY_DSN set on Render, server event not yet verified (verify on first real 500 or a deliberate test) | Chunk 5 |
+| `B28` | Error monitoring | DONE: Sentry server (`instrument.js`) + client (`lib/sentry.js`), off when DSN unset, `sendDefaultPii: false`, `beforeSend` scrubber tested on both sides; logger reports every `error`/`fatal` with an `err`. Client DSN in `client/.env.production`. client verified 2026-12-14; server event verified 2026-12-14 (deliberate test via instrument.js + logger, sent locally with the server DSN; email scrubbed to [email] in Sentry). SENTRY_DSN set on Render; first prod event still to confirm the Render value | Chunk 5 |
 | `B29` | Disaster recovery plan | TODO | Chunk 40 |
 
 ### C
@@ -436,7 +436,7 @@ The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
 | `O5` | Staging env | TODO | Chunk 40 |
 | `O6` | Rollback plan (=B29) | TODO | Chunk 40 |
 | `O7` | Structured logging (=B18b) | DONE: pino JSON in prod, pino-pretty in development, silent in test; pino-http request ID (`X-Request-Id`, server-generated) on every line via AsyncLocalStorage mixin. Tested | Chunk 5 |
-| `O8` | Error tracking (=B28) | DONE: see `B28`. client verified 2026-12-14; server SENTRY_DSN set on Render, server event not yet verified (verify on first real 500 or a deliberate test) | Chunk 5 |
+| `O8` | Error tracking (=B28) | DONE: see `B28`. client verified 2026-12-14; server event verified 2026-12-14 (deliberate test via instrument.js + logger, sent locally with the server DSN; email scrubbed to [email] in Sentry). SENTRY_DSN set on Render; first prod event still to confirm the Render value | Chunk 5 |
 | `O9` | Alerting | TODO | Chunk 39 |
 | `O10` | Perf monitoring | TODO | Chunk 39 |
 | `O11` | Uptime monitoring | DONE: `GET /api/health` (liveness, no DB) and `GET /api/health/ready` (DB `SELECT 1`, 3s timeout, 503 when down). Tested. UptimeRobot monitors `/api/health` (owner set up 2026-12-14) | Chunk 5 |
