@@ -1,6 +1,6 @@
 const prisma = require('../lib/prisma');
-const { notifyUser, logActivity } = require('../services/notification.service');
-const { emitToProject, emitToTask, emitToUser } = require('../lib/socket');
+const { logActivity } = require('../services/notification.service');
+const { recordEvent, publish, TX_OPTIONS } = require('../modules/events/index.ts');
 const logger = require('../lib/logger');
 
 const getComments = async (req, res) => {
@@ -42,16 +42,33 @@ const createComment = async (req, res) => {
       return res.status(404).json({ error: 'Task not found' });
     }
 
-    const comment = await prisma.comment.create({
-      data: {
-        content: content.trim(),
+    // Notify assignee / creator if someone else commented
+    const recipients = new Set();
+    if (task.assigneeId && task.assigneeId !== userId) recipients.add(task.assigneeId);
+    if (task.creatorId && task.creatorId !== userId) recipients.add(task.creatorId);
+
+    // The comment and its event commit together; notifications and socket emits run from the event.
+    const { comment, eventId } = await prisma.$transaction(async (tx) => {
+      const comment = await tx.comment.create({
+        data: {
+          content: content.trim(),
+          taskId,
+          userId,
+        },
+        include: {
+          user: { select: { id: true, name: true, email: true, avatarUrl: true } },
+        },
+      });
+      const event = await recordEvent(tx, 'COMMENT_CREATED', comment.id, {
+        projectId,
         taskId,
-        userId,
-      },
-      include: {
-        user: { select: { id: true, name: true, email: true, avatarUrl: true } },
-      },
-    });
+        taskTitle: task.title,
+        comment,
+        recipients: [...recipients],
+      });
+      return { comment, eventId: event.id };
+    }, TX_OPTIONS);
+    publish(eventId);
 
     // Log Activity
     await logActivity({
@@ -60,32 +77,6 @@ const createComment = async (req, res) => {
       action: 'COMMENT_ADDED',
       details: `Added a comment on task "${task.title}"`,
     });
-
-    // Notify assignee / creator if someone else commented
-    const recipients = new Set();
-    if (task.assigneeId && task.assigneeId !== userId) recipients.add(task.assigneeId);
-    if (task.creatorId && task.creatorId !== userId) recipients.add(task.creatorId);
-
-    for (const recipientId of recipients) {
-      const notif = await notifyUser({
-        userId: recipientId,
-        type: 'COMMENT_ADDED',
-        title: 'New Comment Added',
-        message: `${comment.user.name} commented on task "${task.title}"`,
-      });
-
-      emitToUser(recipientId, 'comment_added', {
-        notification: notif,
-        comment,
-        taskId,
-        projectId,
-      });
-    }
-
-    // Broadcast socket event to project and task rooms
-    const eventPayload = { comment, taskId, projectId };
-    emitToProject(projectId, 'comment_added', eventPayload);
-    emitToTask(taskId, 'comment_added', eventPayload);
 
     res.status(201).json({ comment });
   } catch (err) {

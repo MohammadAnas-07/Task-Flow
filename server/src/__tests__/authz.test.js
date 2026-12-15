@@ -12,17 +12,20 @@ jest.mock('../lib/prisma', () => ({
   integration: { create: jest.fn(), findMany: jest.fn() },
   savedView: { findMany: jest.fn(), create: jest.fn() },
   comment: { findMany: jest.fn() },
+  eventOutbox: { create: jest.fn().mockResolvedValue({ id: 'evt1' }) },
+  $transaction: jest.fn((fn) => fn(require('../lib/prisma'))),
+}));
+jest.mock('../modules/events/index.ts', () => ({
+  ...jest.requireActual('../modules/events/index.ts'),
+  publish: jest.fn(),
 }));
 jest.mock('../modules/exports/index.ts', () => ({ enqueueExport: jest.fn().mockResolvedValue({}) }));
 jest.mock('../services/slack.service', () => ({
   exchangeSlackCode: jest.fn(),
-  sendSlackEventNotification: jest.fn(),
 }));
 jest.mock('../services/googleCalendar.service', () => ({
   getGoogleCalendarAuthUrl: jest.fn((state) => `https://calendar.example/auth?state=${encodeURIComponent(state)}`),
   exchangeGoogleCalendarCode: jest.fn(),
-  syncTaskToGoogleCalendar: jest.fn(),
-  removeGoogleCalendarTaskEvent: jest.fn(),
 }));
 jest.mock('../services/notification.service', () => ({
   notifyUser: jest.fn(),

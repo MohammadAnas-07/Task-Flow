@@ -1,5 +1,6 @@
 const prisma = require('../lib/prisma');
-const { notifyUser, logActivity } = require('../services/notification.service');
+const { logActivity } = require('../services/notification.service');
+const { recordEvent, publish, TX_OPTIONS } = require('../modules/events/index.ts');
 const { findUserByEmail } = require('../lib/userLookup');
 const { escapeHtml } = require('../lib/escape');
 const logger = require('../lib/logger');
@@ -175,38 +176,40 @@ const addMember = async (req, res) => {
       return res.status(409).json({ error: 'User is already a member of this project' });
     }
 
-    const member = await prisma.projectMember.create({
-      data: {
-        userId: user.id,
-        projectId,
-        role,
-      },
-      include: {
-        user: { select: { id: true, name: true, email: true } },
-      },
-    });
-
     const project = await prisma.project.findUnique({ where: { id: projectId } });
-    
+
+    // The membership and its event commit together; the notification and email run from the event.
+    const { member, eventId } = await prisma.$transaction(async (tx) => {
+      const member = await tx.projectMember.create({
+        data: {
+          userId: user.id,
+          projectId,
+          role,
+        },
+        include: {
+          user: { select: { id: true, name: true, email: true } },
+        },
+      });
+      const event = await recordEvent(tx, 'MEMBER_ADDED', member.id, {
+        projectId,
+        userId: user.id,
+        projectName: project.name,
+        emailHtml: `
+        <h3>Welcome to the team!</h3>
+        <p>You have been added to the project <strong>${escapeHtml(project.name)}</strong>.</p>
+        <p>Log in to view your tasks and collaborate.</p>
+      `,
+      });
+      return { member, eventId: event.id };
+    }, TX_OPTIONS);
+    publish(eventId);
+
     // Activity Log
     await logActivity({
       projectId,
       userId: req.user.userId, // The one adding the member
       action: 'MEMBER_ADDED',
       details: `Added ${user.name} to the project`
-    });
-
-    // Notification & Email
-    await notifyUser({
-      userId: user.id,
-      type: 'PROJECT_INVITATION',
-      title: 'Project Invitation',
-      message: `You were added to the project: ${project.name}`,
-      emailHtml: `
-        <h3>Welcome to the team!</h3>
-        <p>You have been added to the project <strong>${escapeHtml(project.name)}</strong>.</p>
-        <p>Log in to view your tasks and collaborate.</p>
-      `
     });
 
     res.status(201).json({ member });

@@ -14,7 +14,6 @@ const { closeQueues } = require('./modules/queues/index.ts');
 const { attachRedisAdapter } = require('./modules/realtime/index.ts');
 const { startWorkers } = require('./modules/workers.ts');
 const { createShutdown } = require('./lib/shutdown');
-const { checkApproachingDueDates } = require('./services/deadlineCheck.service');
 
 const authRoutes = require('./routes/auth.routes');
 const projectRoutes = require('./routes/project.routes');
@@ -112,14 +111,6 @@ const PORT = process.env.PORT || 5000;
 
 // Start only when run directly, so tests can import the app without side effects
 if (require.main === module) {
-  // Periodic check for upcoming task deadlines (every 10 minutes)
-  setInterval(() => {
-    checkApproachingDueDates();
-  }, 10 * 60 * 1000);
-
-  // Run initial check on startup
-  checkApproachingDueDates();
-
   // The adapter must be attached before the first socket connects.
   attachRedisAdapter(io)
     .catch((err) => logger.error({ err }, 'Socket.io Redis adapter failed, running single-instance'))

@@ -9,7 +9,7 @@ const path = require('path');
 const axios = require('axios');
 const prisma = require('../lib/prisma');
 const { generateCSV } = require('../services/export.service');
-const { sendSlackEventNotification } = require('../services/slack.service');
+const { postSlackEvent } = require('../services/slack.service');
 const { escapeHtml } = require('../lib/escape');
 
 describe('CSV formula injection (B2)', () => {
@@ -41,13 +41,12 @@ describe('CSV formula injection (B2)', () => {
 describe('Slack mrkdwn escaping (B2)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    prisma.integration.findMany.mockResolvedValue([{ events: [], webhookUrl: 'https://hooks.slack.test/x' }]);
     axios.post.mockResolvedValue({});
   });
 
   it('escapes &, < and > so task text cannot ping @channel or forge links', async () => {
-    await sendSlackEventNotification({
-      projectId: 'p1', eventType: 'TASK_CREATED', title: 'New <!channel>',
+    await postSlackEvent({ events: [], webhookUrl: 'https://hooks.slack.test/x' }, {
+      title: 'New <!channel>',
       message: 'Created task "<https://evil.test|click> & <!here>"',
       task: { title: '<!channel> <https://evil.test|login>', priority: 'LOW', status: 'TODO' },
       details: '<@U123>',

@@ -64,59 +64,46 @@ const getCalendarClient = async (integration) => {
 };
 
 /**
- * Sync task due date to Google Calendar (create or update event)
+ * Sync task due date to Google Calendar (create or update event). Throws so the event dispatcher retries.
  */
 const syncTaskToGoogleCalendar = async (task, projectId, userId) => {
-  try {
-    if (!task || !task.dueDate) return;
+  if (!task || !task.dueDate) return;
 
-    // Find active Google Calendar integrations for this project and user
-    const integrations = await prisma.integration.findMany({
-      where: {
-        userId,
-        projectId,
-        type: 'GOOGLE_CALENDAR',
-      },
-    });
+  // Find active Google Calendar integrations for this project and user
+  const integrations = await prisma.integration.findMany({
+    where: {
+      userId,
+      projectId,
+      type: 'GOOGLE_CALENDAR',
+    },
+  });
 
-    if (integrations.length === 0) return;
+  if (integrations.length === 0) return;
 
-    const startDate = new Date(task.dueDate);
-    const endDate = new Date(startDate.getTime() + 60 * 60 * 1000); // Default 1 hr
+  const startDate = new Date(task.dueDate);
+  const endDate = new Date(startDate.getTime() + 60 * 60 * 1000); // Default 1 hr
 
-    const eventResource = {
-      summary: `Task: ${task.title}`,
-      description: `${task.description || ''}\n\nPriority: ${task.priority}\nStatus: ${task.status}`,
-      start: { dateTime: startDate.toISOString() },
-      end: { dateTime: endDate.toISOString() },
-    };
+  const eventResource = {
+    summary: `Task: ${task.title}`,
+    description: `${task.description || ''}\n\nPriority: ${task.priority}\nStatus: ${task.status}`,
+    start: { dateTime: startDate.toISOString() },
+    end: { dateTime: endDate.toISOString() },
+  };
 
-    for (const integration of integrations) {
-      const calendar = await getCalendarClient(integration);
+  for (const integration of integrations) {
+    const calendar = await getCalendarClient(integration);
 
-      if (task.googleCalendarEventId) {
-        // Update existing event
-        try {
-          await calendar.events.update({
-            calendarId: 'primary',
-            eventId: task.googleCalendarEventId,
-            resource: eventResource,
-          });
-          logger.info(`Updated Google Calendar event ${task.googleCalendarEventId} for task ${task.id}`);
-        } catch (err) {
-          // If event not found on calendar, create a new one
-          const created = await calendar.events.insert({
-            calendarId: 'primary',
-            resource: eventResource,
-          });
-
-          await prisma.task.update({
-            where: { id: task.id },
-            data: { googleCalendarEventId: created.data.id },
-          });
-        }
-      } else {
-        // Insert new event
+    if (task.googleCalendarEventId) {
+      // Update existing event
+      try {
+        await calendar.events.update({
+          calendarId: 'primary',
+          eventId: task.googleCalendarEventId,
+          resource: eventResource,
+        });
+        logger.info(`Updated Google Calendar event ${task.googleCalendarEventId} for task ${task.id}`);
+      } catch (err) {
+        // If event not found on calendar, create a new one
         const created = await calendar.events.insert({
           calendarId: 'primary',
           resource: eventResource,
@@ -126,43 +113,49 @@ const syncTaskToGoogleCalendar = async (task, projectId, userId) => {
           where: { id: task.id },
           data: { googleCalendarEventId: created.data.id },
         });
-        logger.info(`Created Google Calendar event ${created.data.id} for task ${task.id}`);
       }
+    } else {
+      // Insert new event
+      const created = await calendar.events.insert({
+        calendarId: 'primary',
+        resource: eventResource,
+      });
+
+      await prisma.task.update({
+        where: { id: task.id },
+        data: { googleCalendarEventId: created.data.id },
+      });
+      logger.info(`Created Google Calendar event ${created.data.id} for task ${task.id}`);
     }
-  } catch (err) {
-    logger.error({ err }, 'Google Calendar sync error');
   }
 };
 
 /**
- * Remove event from Google Calendar on task deletion or due date removal
+ * Remove event from Google Calendar on task deletion or due date removal. A failed delete is logged, not retried
+ * (the event may already be gone); a failure to reach the integration throws.
  */
 const removeGoogleCalendarTaskEvent = async (task, projectId, userId) => {
-  try {
-    if (!task || !task.googleCalendarEventId) return;
+  if (!task || !task.googleCalendarEventId) return;
 
-    const integrations = await prisma.integration.findMany({
-      where: {
-        userId,
-        projectId,
-        type: 'GOOGLE_CALENDAR',
-      },
-    });
+  const integrations = await prisma.integration.findMany({
+    where: {
+      userId,
+      projectId,
+      type: 'GOOGLE_CALENDAR',
+    },
+  });
 
-    for (const integration of integrations) {
-      const calendar = await getCalendarClient(integration);
-      try {
-        await calendar.events.delete({
-          calendarId: 'primary',
-          eventId: task.googleCalendarEventId,
-        });
-        logger.info(`Deleted Google Calendar event ${task.googleCalendarEventId}`);
-      } catch (err) {
-        logger.error({ err }, 'Failed to delete Google Calendar event');
-      }
+  for (const integration of integrations) {
+    const calendar = await getCalendarClient(integration);
+    try {
+      await calendar.events.delete({
+        calendarId: 'primary',
+        eventId: task.googleCalendarEventId,
+      });
+      logger.info(`Deleted Google Calendar event ${task.googleCalendarEventId}`);
+    } catch (err) {
+      logger.error({ err }, 'Failed to delete Google Calendar event');
     }
-  } catch (err) {
-    logger.error({ err }, 'Remove Google Calendar event error');
   }
 };
 

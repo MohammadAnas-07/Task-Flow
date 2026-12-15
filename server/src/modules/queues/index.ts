@@ -1,6 +1,6 @@
 // BullMQ plumbing: one shared Redis connection for producers, one per worker, lazy so the API
 // boots (and tests import it) without Redis. Feature modules own their queues and processors.
-import { Queue, Worker, type JobsOptions, type Processor } from 'bullmq';
+import { Queue, Worker, type Job, type JobsOptions, type Processor } from 'bullmq';
 import { Redis } from 'ioredis';
 import logger from '../../lib/logger.js';
 
@@ -27,6 +27,13 @@ let shared: Redis | null = null;
 const queues = new Map<string, Queue>();
 const workers: Worker[] = [];
 const connections: Redis[] = [];
+
+// Every job that touches Postgres runs at this minute of the hour, so an idle Neon database wakes once
+// per hour instead of once per job (`every` intervals drift apart; a cron minute does not).
+export const HOURLY_DB_PATTERN = '7 * * * *';
+
+export const isFinalAttempt = (job: Job, err: Error): boolean =>
+  err.name === 'UnrecoverableError' || job.attemptsMade >= (job.opts.attempts ?? 1);
 
 export const isQueueConfigured = (): boolean => Boolean(process.env.REDIS_URL);
 

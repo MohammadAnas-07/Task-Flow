@@ -211,10 +211,35 @@ const cleanupExpiredExports = async () => {
   return count;
 };
 
+// A job lives at most ~4 minutes (3 attempts x 60s + backoff). Older PENDING/PROCESSING rows were lost
+// (Redis outage, crash, deploy) and would spin in the UI forever: mark them FAILED and tell the owner.
+const STUCK_AFTER_MS = 30 * 60 * 1000;
+
+const failStuckExports = async () => {
+  // One conditional UPDATE ... RETURNING: a job that finishes concurrently is not matched, so nobody is notified twice.
+  const failed = await prisma.exportJob.updateManyAndReturn({
+    where: { status: { in: ['PENDING', 'PROCESSING'] }, updatedAt: { lt: new Date(Date.now() - STUCK_AFTER_MS) } },
+    data: { status: 'FAILED', error: 'Export timed out' },
+    include: { project: { select: { name: true } } },
+  });
+  if (failed.length === 0) return 0;
+  await prisma.notification.createMany({
+    data: failed.map((job) => ({
+      userId: job.userId,
+      type: 'GENERAL',
+      title: 'Export Failed',
+      message: `Your ${job.format} export for project "${job.project.name}" did not finish. Please try again.`,
+    })),
+  });
+  logger.info(`[ExportJob] Marked ${failed.length} stuck exports as failed`);
+  return failed.length;
+};
+
 module.exports = {
   processExportJob,
   markExportFailed,
   cleanupExpiredExports,
+  failStuckExports,
   generateCSV,
   MAX_EXPORT_BYTES,
 };
