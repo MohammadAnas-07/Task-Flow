@@ -13,7 +13,7 @@ Update at the end of every chunk. Newest first.
 - Size caps: JSON summaries 8 KB (bigger ones are stored as `{ truncated, bytes, preview }`), error text 2000 chars; the DB CHECKs (64 KB / 4000 chars) only stop writers that bypass the repository.
 - Retention: `WorkflowRun.expiresAt` (default 30 days). `workflow-run-cleanup-daily` at 03:07 (inside the hourly DB wake) deletes finished runs past it; steps and approvals cascade. Unfinished runs are kept.
 - CI: `prisma migrate deploy` + `migrate diff --exit-code` drift check replace `db push`. Render build is unchanged (no `migrate deploy` there yet).
-- E1.20: prod `DATABASE_URL` already uses the Neon `-pooler` host with `connection_limit=10`. No `directUrl`: Prisma has no env fallback, and every CLI command fails (P1012) when it is unset. Run CLI migration commands by hand with the direct host (hostname without `-pooler`).
+- E1.20: prod `DATABASE_URL` already uses the Neon `-pooler` host with `connection_limit=10`. `validateEnv()` now returns warnings (index.js/worker.js log them); it warns in production on a Neon host without `-pooler`. No `directUrl`: Prisma has no env fallback, and every CLI command fails (P1012) when it is unset. Run CLI migration commands by hand with the direct host (hostname without `-pooler`).
 - Prod needs, before merge: baseline verify + `migrate resolve --applied 0_init`, then the `1_workflow_model` SQL in the Neon console, then `migrate resolve --applied 1_workflow_model` (steps in the Chunk 9 PR).
 - Server `npm test` with DB + Redis: 25 suites / 296 tests. Lint 0 errors.
 
@@ -139,6 +139,7 @@ Update at the end of every chunk. Newest first.
 - Lint is added in Chunk 2, not Chunk 0 (it changes package.json).
 
 ## Open questions (owner)
+- E1.3 gap: which chunk adds indexes on existing hot FK columns (`Task.projectId`, `Task.assigneeId`, `Comment.taskId`, `Notification.userId`, `Activity.projectId`)? Needs `CREATE INDEX CONCURRENTLY` by hand on prod, then a migration marked applied.
 - D1/D2/D3/D10: legal name, address, contact email, registration number. Any countries besides India?
 
 ## Open risks

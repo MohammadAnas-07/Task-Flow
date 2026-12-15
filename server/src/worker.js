@@ -1,9 +1,10 @@
 // Standalone worker process: `node src/worker.js`. On Render free the API runs the same
 // workers in-process instead (RUN_WORKER_INLINE=true), so this entry is for paid/local setups.
 require('dotenv').config();
-require('./config/env').validateEnv();
+const envWarnings = require('./config/env').validateEnv();
 const Sentry = require('./instrument');
 const logger = require('./lib/logger');
+envWarnings.forEach((w) => logger.warn(w));
 const prisma = require('./lib/prisma');
 const { startWorkers } = require('./modules/workers.ts');
 const { closeQueues, isQueueConfigured } = require('./modules/queues/index.ts');

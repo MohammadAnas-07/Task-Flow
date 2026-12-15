@@ -203,7 +203,7 @@ The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
 |---|---|---|---|
 | `E1.1` | Cache API responses | TODO | Chunk 38 |
 | `E1.2` | Stateless app / load balancer | DONE: Socket.io Redis adapter (`modules/realtime`), Yjs state in DB with version compare-and-set plus cross-instance sync, rate limits in Redis (`modules/ratelimit`, memory fallback), OAuth nonces in Redis (503 when down), socket size/rate/payload limits. Tested in `realtime.test.js` (two instances on one Redis under `RUN_REDIS_TESTS=1`) | Chunk 7 |
-| `E1.3` | DB indexes | PARTIAL: workflow tables indexed for their filters (Workflow project+status, WorkflowRun project+status, workflow+createdAt, status+startedAt, expiresAt; ScheduledWorkflow isActive+nextExecutionAt), migration `1_workflow_model`, tests `workflows.db.test.js`. Gap: existing hot FK columns have no index (`Task.projectId`, `Task.assigneeId`, `Comment.taskId`, `Notification.userId`, `Activity.projectId`); needs `CREATE INDEX CONCURRENTLY` on prod (cannot run inside a migration transaction) | Chunk 9 (gap: Chunk 38) |
+| `E1.3` | DB indexes | PARTIAL: workflow tables indexed for their filters (Workflow project+status, WorkflowRun project+status, workflow+createdAt, status+startedAt, expiresAt; ScheduledWorkflow isActive+nextExecutionAt), migration `1_workflow_model`, tests `workflows.db.test.js`. Gap: existing hot FK columns have no index (`Task.projectId`, `Task.assigneeId`, `Comment.taskId`, `Notification.userId`, `Activity.projectId`); needs `CREATE INDEX CONCURRENTLY` on prod (cannot run inside a migration transaction) | Chunk 9 (gap: owner to schedule) |
 | `E1.4` | Compress images | TODO | Chunk 38 |
 | `E1.5` | Loading skeletons | TODO | Chunk 27 |
 | `E1.6` | Cache expensive queries | TODO | Chunk 38 |
@@ -220,7 +220,7 @@ The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
 | `E1.17` | Lazy-load images/routes | TODO | Chunk 13 |
 | `E1.18` | Defer non-critical scripts | TODO | Chunk 13 |
 | `E1.19` | Remove unused deps/code | TODO | Chunk 13 |
-| `E1.20` | DB connection pooling | DONE (config check, no code change): prod `DATABASE_URL` uses the Neon `-pooler` host with `connection_limit=10`; Prisma CLI migration commands run by hand against the direct host. No `directUrl` in the schema: Prisma has no env fallback and every CLI command fails (P1012) without it | Chunk 9 |
+| `E1.20` | DB connection pooling | DONE: prod `DATABASE_URL` uses the Neon `-pooler` host with `connection_limit=10`; startup warns (never fails) in production on a Neon direct host (`config/env.js`, test `env.test.js`). Prisma CLI migration commands run by hand against the direct host. No `directUrl` in the schema: Prisma has no env fallback and every CLI command fails (P1012) without it | Chunk 9 |
 
 ### E2
 

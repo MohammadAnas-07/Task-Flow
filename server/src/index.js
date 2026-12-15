@@ -1,5 +1,5 @@
 require('dotenv').config();
-require('./config/env').validateEnv();
+const envWarnings = require('./config/env').validateEnv();
 const Sentry = require('./instrument');
 const http = require('http');
 const express = require('express');
@@ -32,6 +32,7 @@ const healthRoutes = require('./routes/health.routes');
 const logger = require('./lib/logger');
 
 const { requestLogger, withRequestContext } = logger;
+envWarnings.forEach((w) => logger.warn(w));
 const {
   allowedOrigins: getAllowedOrigins, requireAllowedOrigin, rejectUnsafeInput, noStore, limits, errorHandler,
 } = require('./middleware/security.middleware');

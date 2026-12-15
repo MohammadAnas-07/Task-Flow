@@ -24,6 +24,16 @@ describe('startup env validation', () => {
     expect(() => validateEnv({ ...good, NODE_ENV: 'production', REDIS_URL: 'redis://r:6379', CLIENT_URL: 'https://app.example.com' })).not.toThrow();
   });
 
+  test('warns (never throws) when production uses a Neon direct host instead of the pooler', () => {
+    const prod = { ...good, NODE_ENV: 'production', CLIENT_URL: 'https://app.example.com', REDIS_URL: 'redis://r:6379' };
+    const direct = 'postgresql://u:p@ep-x-123.c-5.us-east-1.aws.neon.tech/db?sslmode=require';
+    const pooled = 'postgresql://u:p@ep-x-123-pooler.c-5.us-east-1.aws.neon.tech/db?sslmode=require';
+    expect(validateEnv({ ...prod, DATABASE_URL: direct })).toEqual([expect.stringContaining('-pooler')]);
+    expect(validateEnv({ ...prod, DATABASE_URL: pooled })).toEqual([]);
+    expect(validateEnv({ ...good, DATABASE_URL: direct })).toEqual([]); // dev/CLI may use the direct host
+    expect(validateEnv(prod)).toEqual([]); // non-Neon hosts are not checked
+  });
+
   test('requires REDIS_URL in production only', () => {
     expect(() => validateEnv({ ...good, NODE_ENV: 'production', CLIENT_URL: 'https://app.example.com' })).toThrow('REDIS_URL');
     expect(() => validateEnv(good)).not.toThrow();
