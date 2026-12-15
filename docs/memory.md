@@ -14,7 +14,7 @@ Update at the end of every chunk. Newest first.
 - Retention: `WorkflowRun.expiresAt` (default 30 days). `workflow-run-cleanup-daily` at 03:07 (inside the hourly DB wake) deletes finished runs past it; steps and approvals cascade. Unfinished runs are kept.
 - CI: `prisma migrate deploy` + `migrate diff --exit-code` drift check replace `db push`. Render build is unchanged (no `migrate deploy` there yet).
 - E1.20: prod `DATABASE_URL` already uses the Neon `-pooler` host with `connection_limit=10`. `validateEnv()` now returns warnings (index.js/worker.js log them); it warns in production on a Neon host without `-pooler`. No `directUrl`: Prisma has no env fallback, and every CLI command fails (P1012) when it is unset. Run CLI migration commands by hand with the direct host (hostname without `-pooler`).
-- Prod needs, before merge: baseline verify + `migrate resolve --applied 0_init`, then the `1_workflow_model` SQL in the Neon console, then `migrate resolve --applied 1_workflow_model` (steps in the Chunk 9 PR).
+- Prod migrated 2026-12-15 by the owner: baseline diff empty, `migrate resolve --applied 0_init`, then `migrate deploy` (applied `1_workflow_model`) run by hand with the Neon direct URL; `migrate status` up to date. Prisma CLI needs `channel_binding=require` removed from the Neon URL and `connect_timeout=30` for a suspended compute.
 - Server `npm test` with DB + Redis: 25 suites / 296 tests. Lint 0 errors.
 
 ## Previous state (after Chunk 8)
