@@ -2,8 +2,9 @@
 
 Update at the end of every chunk. Newest first.
 
-## Current state (2026-12-15, Chunk 7 in review)
-- Branch `chunk-7-socket-redis` (E1.2): Socket.io Redis adapter, socket limits, Yjs safe across instances, rate limits and OAuth nonces in Redis. Draft PR, not merged.
+## Current state (2026-12-15, after Chunk 7)
+- Chunk 7 merged (PR #36, E1.2): Socket.io Redis adapter, socket limits, Yjs safe across instances, rate limits and OAuth nonces in Redis.
+- Chunk 7 deployed 2026-12-15. Prod check: `/api/health/ready` ready, socket handshake over polling and WebSocket from the Vercel origin (`maxPayload` 540672), live collab edits seen in two tabs. A brief "Offline (Changes buffered)" during the deploy restart cleared on reconnect.
 - Redis client: `modules/queues` `redisConnection()` (shared) and `subscriberConnection()` (adapter sub, closed by `closeQueues`). One client app-wide.
 - `modules/realtime`: `attachRedisAdapter(io)` runs before `server.listen`. No REDIS_URL, or Redis unreachable outside production: warning, single-instance mode. Production attaches even if Redis is briefly down (ioredis reconnects). `isCrossInstance()` gates `serverSideEmit` (the in-memory adapter warns on it).
 - Socket limits (`guardSocket`, `socket.use`): `maxHttpBufferSize` 528 KB (Yjs arrives as JSON number arrays), Yjs update max 128 KB, token bucket per socket (burst 200, 40 events/s) (disconnect on abuse; normal typing stays under it), a validator per client event (unknown events dropped, bad payload answers `error` `{ event, message: 'Invalid payload' }`).
@@ -12,7 +13,8 @@ Update at the end of every chunk. Newest first.
 - Rate limits: `modules/ratelimit` `FallbackStore` (rate-limit-redis, prefix `rl:<name>:`, 250 ms timeout). Redis down: count in memory, logged once per outage (fail open). All limiters in `security.middleware.js` and `auth.routes.js` use it.
 - OAuth nonces: `SET oauth:nonce:<n> PX NX` (1 s timeout). Redis error: callback answers 503 (fail closed). Without REDIS_URL (dev/tests) nonces stay in memory.
 - Tests: `realtime.test.js` (26; two-instance block needs `RUN_REDIS_TESTS=1`, each instance in `jest.isolateModules`). Local full run with Redis + DB: 23 suites / 265 tests.
-- Prod schema change needed before deploy: two additive Task columns (`descriptionState`, `descriptionVersion`).
+- Prod schema: the owner added the two Task columns by SQL in the Neon console (not `prisma db push`): `ALTER TABLE "Task" ADD COLUMN IF NOT EXISTS "descriptionState" BYTEA, ADD COLUMN IF NOT EXISTS "descriptionVersion" INTEGER NOT NULL DEFAULT 0;`
+- Known gap: project name/description edits have no live event (`project_updated` is not emitted or handled); other tabs see them after a reload.
 
 ## Previous state (after Chunk 6)
 - Chunk 6 merged (PR #33): TypeScript setup, Redis + BullMQ, exports on a queue with DB storage.
