@@ -2,7 +2,19 @@
 
 Update at the end of every chunk. Newest first.
 
-## Current state (2026-12-15, after Chunk 6)
+## Current state (2026-12-15, Chunk 7 in review)
+- Branch `chunk-7-socket-redis` (E1.2): Socket.io Redis adapter, socket limits, Yjs safe across instances, rate limits and OAuth nonces in Redis. Draft PR, not merged.
+- Redis client: `modules/queues` `redisConnection()` (shared) and `subscriberConnection()` (adapter sub, closed by `closeQueues`). One client app-wide.
+- `modules/realtime`: `attachRedisAdapter(io)` runs before `server.listen`. No REDIS_URL, or Redis unreachable outside production: warning, single-instance mode. Production attaches even if Redis is briefly down (ioredis reconnects). `isCrossInstance()` gates `serverSideEmit` (the in-memory adapter warns on it).
+- Socket limits (`guardSocket`, `socket.use`): `maxHttpBufferSize` 528 KB (Yjs arrives as JSON number arrays), Yjs update max 128 KB, token bucket per socket (burst 200, 40 events/s) (disconnect on abuse; normal typing stays under it), a validator per client event (unknown events dropped, bad payload answers `error` `{ event, message: 'Invalid payload' }`).
+- Emit audit: `emitToUser/Project/Task`, `disconnectUserSockets` and `socket.to()` all go through adapter rooms. Per-socket state lives in `socket.data`. Presence is built from `fetchSockets()` across instances. Module maps left: Yjs `docs`/`loading` (per-instance doc cache, kept consistent below).
+- Yjs (`lib/yjs.js`): `Task.descriptionState` (Bytes, full Yjs state) + `Task.descriptionVersion` (Int, compare-and-set). Load: stored state, else seed from `description` and claim version 0; then merge live state from other instances (`yjs:sync`). Updates: clients via adapter rooms, server docs via `serverSideEmit('yjs:update')` (base64: the adapter JSON-encodes server-side emits). Save: re-read row, merge stored state into the doc, write `where version = read`, retry on conflict, so a stale instance never overwrites newer state. A REST description change is adopted on the next doc load.
+- Rate limits: `modules/ratelimit` `FallbackStore` (rate-limit-redis, prefix `rl:<name>:`, 250 ms timeout). Redis down: count in memory, logged once per outage (fail open). All limiters in `security.middleware.js` and `auth.routes.js` use it.
+- OAuth nonces: `SET oauth:nonce:<n> PX NX` (1 s timeout). Redis error: callback answers 503 (fail closed). Without REDIS_URL (dev/tests) nonces stay in memory.
+- Tests: `realtime.test.js` (25; two-instance block needs `RUN_REDIS_TESTS=1`, each instance in `jest.isolateModules`). Local full run with Redis + DB: 23 suites / 264 tests.
+- Prod schema change needed before deploy: two additive Task columns (`descriptionState`, `descriptionVersion`).
+
+## Previous state (after Chunk 6)
 - Chunk 6 merged (PR #33): TypeScript setup, Redis + BullMQ, exports on a queue with DB storage.
 - Chunk 6 deployed and smoke-tested 2026-12-15 (Node 24, Render Key Value, `RUN_WORKER_INLINE=true`, `ExportFile` table).
 - TypeScript: new code goes in `server/src/modules/**/*.ts` (ESM, `src/modules/package.json` has `"type": "module"`). Node 24 runs `.ts` directly (type stripping), so there is no build step and the Start Command stays `node src/index.js`. Only erasable syntax (no `enum`, no parameter properties); `tsconfig.json` enforces it with `erasableSyntaxOnly`. `npm run typecheck` = `tsc --noEmit` (allowJs, checkJs off). Jest compiles `.ts` with `jest.ts-transform.js`. JS requires TS with the extension: `require('./modules/queues/index.ts')`. TS imports CommonJS JS as a default import (`import logger from '../lib/logger.js'`); named imports from CJS fail at runtime.
@@ -32,7 +44,7 @@ Update at the end of every chunk. Newest first.
 - Server `npm test`: 17 suites / 189 tests with `RUN_DB_TESTS=1` (locally without a DB, 3 DB suites skip).
 - `server/src/middleware/security.middleware.js` owns: the origin allow-list (`CLIENT_URL`, plus `http://localhost:5173` outside production), the CSRF Origin/Referer check on every non-GET/HEAD/OPTIONS request, the prototype-key/query-shape/path-segment guard, `no-store` on `/api`, the rate limiters and the generic error handler. Socket.io uses the same list in `allowRequest`.
 - `trust proxy` stays 1 (Render). Express query parser is `simple` (no nested objects). JSON body limit 100kb; no urlencoded parser (nothing uses forms).
-- Rate limits (per IP, in-memory, reset on restart and not shared across instances): `/api` 600 / 5 min, search 60 / min, AI 10, export create 10, OAuth start/callback 20 per 15 min, plus the Chunk 3 login/signup limits.
+- Rate limits (per IP; Redis-backed since Chunk 7, in-memory fallback): `/api` 600 / 5 min, search 60 / min, AI 10, export create 10, OAuth start/callback 20 per 15 min, plus the Chunk 3 login/signup limits.
 - Validation: express-validator chains in `server/src/validators/` (`common.js` helpers). Reject, never truncate. Signup password max 72 UTF-8 bytes (bcrypt limit); login allows up to 1024 chars so older accounts still log in.
 - Emails: `lib/userLookup.js` `normalizeEmail` (trim, NFKC, lowercase) and `findUserByEmail` (exact match, then case-insensitive and the old express-validator `normalizeEmail()` default form; more than one match returns null and logs `Email lookup matched several accounts`). `isEmailTaken` blocks signup/OAuth account creation when any candidate exists. Used by signup, login, OAuth, add-member. No schema change. Names are not lowercased.
 - Output escaping: `lib/escape.js` (HTML for emails, Slack mrkdwn, CSV formula prefix). PDF via pdfmake renders plain text.
@@ -45,7 +57,7 @@ Update at the end of every chunk. Newest first.
 - `User.tokenVersion Int @default(0)` (additive). Logout bumps it (all devices) and disconnects that user's sockets. Any future password change/reset endpoint must bump it too.
 - Prod DB needs the column before the new code deploys: preview with `prisma migrate diff --from-url ... --to-schema-datamodel prisma/schema.prisma --script` (expect one `ADD COLUMN`), then `prisma db push` (never `--accept-data-loss`). Old code ignores the column, so rollback is a code redeploy.
 - The deploy logs everyone out once (old tokens have no `iss`/`aud`/`tv`).
-- Login: dummy bcrypt compare for unknown/OAuth-only accounts, one generic 401 body, cost-12 rehash on login. Per-account limiter: 5 failed logins / 15 min per normalized email (in-memory store; anyone can lock a known email for one window).
+- Login: dummy bcrypt compare for unknown/OAuth-only accounts, one generic 401 body, cost-12 rehash on login. Per-account limiter: 5 failed logins / 15 min per normalized email (Redis store since Chunk 7; anyone can lock a known email for one window).
 - Signup still returns 409 for a taken email (account enumeration). A real fix needs email verification; owner decision.
 - `safeEqual` in `lib/oauthState.js` is the constant-time compare helper. Server ESLint bans `Math.random` (error).
 
@@ -88,7 +100,7 @@ Update at the end of every chunk. Newest first.
   - Load tests (Chunk 39): autocannon, run against local or staging only, never production. Replaces k6.
   - Frontend perf (Chunk 38): Lighthouse, record before/after scores for the chunk report.
 - OAuth login never links to an existing account by email. A logged-in user links a provider via `/api/auth/{google,github}?link=1` (one provider per user; no UI button yet). Accounts linked before Chunk 1 still log in when both provider id and verified email match.
-- Single-use OAuth nonces are kept in memory (one Render instance). Move to Redis/DB before running more than one instance.
+- Single-use OAuth nonces moved to Redis in Chunk 7.
 - COVERAGE.md lives in `docs/` (owner instruction overrides the checklist's "root").
 - `architecture.md` moved to `docs/architecture.md` (git mv, separate commit), then updated.
 - `CLAUDE.md` and `*.local.md` are local only (gitignored); all other docs are committed.

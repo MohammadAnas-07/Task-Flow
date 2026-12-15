@@ -11,6 +11,7 @@ const { initSocket } = require('./lib/socket');
 const { registerYjsSocketHandlers, flushAll } = require('./lib/yjs');
 const prisma = require('./lib/prisma');
 const { closeQueues } = require('./modules/queues/index.ts');
+const { attachRedisAdapter } = require('./modules/realtime/index.ts');
 const { startWorkers } = require('./modules/workers.ts');
 const { createShutdown } = require('./lib/shutdown');
 const { checkApproachingDueDates } = require('./services/deadlineCheck.service');
@@ -119,9 +120,14 @@ if (require.main === module) {
   // Run initial check on startup
   checkApproachingDueDates();
 
-  server.listen(PORT, '0.0.0.0', () => {
-    logger.info(`Server running with Socket.io on port ${PORT}`);
-  });
+  // The adapter must be attached before the first socket connects.
+  attachRedisAdapter(io)
+    .catch((err) => logger.error({ err }, 'Socket.io Redis adapter failed, running single-instance'))
+    .finally(() => {
+      server.listen(PORT, '0.0.0.0', () => {
+        logger.info(`Server running with Socket.io on port ${PORT}`);
+      });
+    });
 
   // Render free has no background workers, so the API can run them in-process.
   if (process.env.RUN_WORKER_INLINE === 'true') {

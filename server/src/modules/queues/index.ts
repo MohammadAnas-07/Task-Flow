@@ -30,7 +30,7 @@ const connections: Redis[] = [];
 
 export const isQueueConfigured = (): boolean => Boolean(process.env.REDIS_URL);
 
-const connect = (role: 'shared' | 'worker'): Redis => {
+const connect = (role: 'shared' | 'worker' | 'subscriber'): Redis => {
   const url = process.env.REDIS_URL;
   if (!url) throw new QueueUnavailableError('REDIS_URL is not set');
   // BullMQ needs maxRetriesPerRequest: null on worker (blocking) connections.
@@ -42,6 +42,11 @@ const connect = (role: 'shared' | 'worker'): Redis => {
 };
 
 const sharedConnection = (): Redis => (shared ??= connect('shared'));
+
+// The one app-wide Redis client (queues, Socket.io pub, rate limits, OAuth nonces). Throws when REDIS_URL is unset.
+export const redisConnection = sharedConnection;
+// Dedicated connection for pub/sub subscribers (a subscribed client cannot run other commands). Closed by closeQueues.
+export const subscriberConnection = (): Redis => connect('subscriber');
 
 export const withTimeout = <T>(promise: Promise<T>, ms: number, message: string): Promise<T> => {
   let timer: NodeJS.Timeout | undefined;

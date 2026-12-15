@@ -1,10 +1,38 @@
 // @ts-check
 const crypto = require('crypto');
+const queues = require('../modules/queues/index.ts');
 
 const TTL_MS = 10 * 60 * 1000;
 
-// shortcut: used nonces live in process memory (single instance on Render); move to Redis/DB when running more than one instance.
+const NONCE_TIMEOUT_MS = 1000;
+
+// Used nonces live in Redis so a state is single-use across instances. Without REDIS_URL (dev, tests) they
+// live in process memory. With REDIS_URL, a Redis failure rejects the callback (fail closed, 503).
 const usedNonces = new Map();
+
+class OAuthStateUnavailableError extends Error {}
+
+/** Records the nonce; true if it was unused. @param {string} nonce @param {number} exp */
+const claimNonce = async (nonce, exp) => {
+  if (!queues.isQueueConfigured()) {
+    const now = Date.now();
+    for (const [n, e] of usedNonces) if (e < now) usedNonces.delete(n);
+    if (usedNonces.has(nonce)) return false;
+    usedNonces.set(nonce, exp);
+    return true;
+  }
+  try {
+    const ttl = Math.max(1, exp - Date.now());
+    const reply = await queues.withTimeout(
+      queues.redisConnection().set(`oauth:nonce:${nonce}`, '1', 'PX', ttl, 'NX'),
+      NONCE_TIMEOUT_MS,
+      'OAuth nonce store timed out',
+    );
+    return reply === 'OK';
+  } catch (err) {
+    throw new OAuthStateUnavailableError('OAuth state store unavailable', { cause: err });
+  }
+};
 
 /** @param {string} payload */
 const sign = (payload) =>
@@ -27,9 +55,10 @@ const createState = (purpose, data = {}) => {
   return { state: `${payload}.${sign(payload)}`, nonce };
 };
 
-// Returns the state data once, or null if the state is forged, expired, for another purpose, or already used.
+// Resolves to the state data once, or null if the state is forged, expired, for another purpose, or already used.
+// Rejects with OAuthStateUnavailableError when the nonce store (Redis) cannot be reached.
 /** @param {unknown} state @param {string} purpose */
-const consumeState = (state, purpose) => {
+const consumeState = async (state, purpose) => {
   if (typeof state !== 'string') return null;
   const [payload, mac] = state.split('.');
   if (!payload || !mac) return null;
@@ -43,14 +72,10 @@ const consumeState = (state, purpose) => {
     return null;
   }
 
-  const now = Date.now();
-  for (const [n, exp] of usedNonces) if (exp < now) usedNonces.delete(n);
-
-  if (data.purpose !== purpose || typeof data.exp !== 'number' || data.exp < now) return null;
-  if (usedNonces.has(data.nonce)) return null;
-  usedNonces.set(data.nonce, data.exp);
+  if (data.purpose !== purpose || typeof data.exp !== 'number' || data.exp < Date.now()) return null;
+  if (typeof data.nonce !== 'string' || !(await claimNonce(data.nonce, data.exp))) return null;
 
   return data;
 };
 
-module.exports = { createState, consumeState, safeEqual };
+module.exports = { createState, consumeState, safeEqual, OAuthStateUnavailableError };
