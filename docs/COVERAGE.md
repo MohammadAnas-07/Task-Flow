@@ -176,7 +176,7 @@ The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
 | `C14` | Timing attacks | DONE. Uniform login path (dummy bcrypt compare, identical error); constant-time compare for OAuth state MACs and nonces (`safeEqual`). Tests: `auth.test.js` | Chunk 3 |
 | `C15` | Padding oracle | TODO | Chunk 17 |
 | `C16` | Prototype pollution | DONE. `__proto__`/`constructor`/`prototype` keys rejected at any depth in body and query; simple query parser. Test `security.test.js` | Chunk 4 |
-| `C17` | Template injection / eval | TODO. No eval/new Function found; templating rule for workflow vars | Chunk 10 |
+| `C17` | Template injection / eval | DONE: workflow templates are `{{dotted.path}}` lookups over a whitelisted context (`modules/workflows/template.ts`, `path.ts`): own properties only, prototype keys banned, no calls, size caps, Slack escaping of values; conditions have no regex or code. ESLint `no-eval`/`no-implied-eval`/`no-new-func`; grep test for eval/new Function/dynamic require in the workflow module. Tests `workflowLogic.test.js` | Chunk 10 |
 | `C18` | XXE | NOT APPLICABLE now: no XML parsers. Re-check in Chunk 41 | Chunk 41 |
 | `C19` | WebSocket hijack | DONE. Socket JWT; project membership on room and collab join; collab writes only from admitted sockets. Tests: `socket.test.js` | Chunk 1 |
 | `C20` | Unicode account takeover | DONE. One normaliser (trim + NFKC + lowercase, `lib/userLookup.js`) for signup, login, OAuth, add-member, account limiter; legacy-form fallback refuses ambiguous matches; signup/OAuth treat an ambiguous email as taken. Tests `emailNormalization.test.js`, `userLookup.db.test.js` | Chunk 4 |
