@@ -98,6 +98,9 @@ Update at the end of every chunk. Newest first.
 ## Open questions (owner)
 - D1/D2/D3/D10: legal name, address, contact email, registration number. Any countries besides India?
 
+## Open risks
+- Cross-site auth cookie (deferred by owner, 2026-12-15). The client is on `vercel.app` and the API on `onrender.com`, so the auth cookie must be `SameSite=None`. Browsers that block third-party cookies drop it: Incognito, Safari, Firefox strict mode. Login then fails or the session does not persist. Fix: a custom domain with `app.` and `api.` on the same registrable domain, then set the cookie to `SameSite=Lax`. The same move also removes the Chrome Safe Browsing warning on `onrender.com`.
+
 ## Gotchas
 - Tests get env from `server/jest.setup.js`; modules that validate env at load need it.
 - Export files are served only through `GET /api/exports/download/:fileName`, from the `ExportFile` table; nothing is written to disk.
