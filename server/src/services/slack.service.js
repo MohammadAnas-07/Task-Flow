@@ -111,8 +111,8 @@ const sendSlackMessage = async (integration, text) => {
     // Never pass the axios error on: err.config holds the webhook URL and the Authorization header.
     if (!err.response) throw new Error(`Slack did not answer (${err.code || 'network error'})`);
     const status = err.response.status;
-    // Only 429 is surely not posted; a 5xx might have been, so it is not resent.
-    return { ok: false, error: `Slack rejected the message (HTTP ${status})`, retryable: status === 429 };
+    // 429 is surely not posted, so it is retried. A 5xx might have been posted: a person checks, nothing is resent.
+    return { ok: false, error: `Slack rejected the message (HTTP ${status})`, retryable: status === 429, needsReview: status >= 500 };
   }
   if (!res) return { ok: false, error: 'The Slack integration has no webhook or channel', retryable: false };
   if (res.data && res.data.ok === false) {

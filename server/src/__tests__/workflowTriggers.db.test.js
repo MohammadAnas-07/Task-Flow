@@ -221,6 +221,15 @@ describeDbRedis('workflow executors and triggers', () => {
     expect(activity.details).toBe('Updated task "to-complete" via workflow "flow"');
   });
 
+  it('Slack 5xx: the message may have been posted, so the step needs review and is not resent', async () => {
+    axios.post.mockRejectedValue(Object.assign(new Error('boom'), { response: { status: 503 } }));
+    const workflow = await activate(chain({ id: 'notify', type: 'action.slack.send_message', config: { integrationId: slackA.id, message: 'hi' } }));
+    await outbox.dispatchEvent((await humanCreatesTask('slack-5xx')).id);
+    const run = await waitForRun(workflow.id, ['SUCCEEDED', 'FAILED']);
+    expect(steps(run)).toEqual(['notify#1:NEEDS_REVIEW']);
+    expect(axios.post).toHaveBeenCalledTimes(1);
+  });
+
   it('refuses a Slack integration from another project and never calls Slack', async () => {
     const workflow = await activate(chain({ id: 'notify', type: 'action.slack.send_message', config: { integrationId: slackB.id, message: 'hi' } }));
     await outbox.dispatchEvent((await humanCreatesTask('cross-project')).id);
@@ -282,15 +291,21 @@ describeDbRedis('workflow executors and triggers', () => {
 
   it('Redis down during the event write: the task commits and the run starts once the event is swept', async () => {
     const workflow = await activate(chain({ id: 'make', type: 'action.task.create', config: { title: 'after-outage' } }));
+    const dispatchQueue = queues.getQueue(outbox.DISPATCH_QUEUE);
     jest.spyOn(queues, 'enqueue').mockRejectedValue(new queues.QueueUnavailableError('Redis down'));
     const event = await humanCreatesTask('during-outage');
     outbox.publish(event.id);
-    await sleep(100);
+    await sleep(200);
+    // The write committed, but the event never reached the queue and no run exists.
     expect((await prisma.eventOutbox.findUnique({ where: { id: event.id } })).status).toBe('PENDING');
+    expect(await dispatchQueue.getJob(event.id)).toBeUndefined();
     expect(await runsOf(workflow.id)).toHaveLength(0);
     jest.restoreAllMocks();
 
-    await outbox.dispatchEvent(event.id); // what the dispatcher does once the sweep re-queues the event
+    // Redis is back: the minute tick sweeps the remembered failure and queues the event.
+    expect(await outbox.checkPendingFlag()).toBeGreaterThanOrEqual(1);
+    expect(await dispatchQueue.getJob(event.id)).toBeDefined();
+    await outbox.dispatchEvent(event.id); // what the dispatch worker does with that job
     const run = await waitForRun(workflow.id, ['SUCCEEDED', 'FAILED']);
     expect(run.status).toBe('SUCCEEDED');
     expect(await prisma.task.count({ where: { projectId: projectA.id, title: 'after-outage' } })).toBe(1);

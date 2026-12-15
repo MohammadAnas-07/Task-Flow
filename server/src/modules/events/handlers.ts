@@ -79,6 +79,9 @@ const TASK_INCLUDE = {
 
 const taskChanged = (created: boolean) => async (event: OutboxEvent) => {
   const { projectId, actorId, task, assignedTo, statusChangedTo } = event.payload as unknown as TaskEventPayload;
+  // Workflows start first: a later effect that keeps failing dead-letters the event and must not stop them.
+  // Idempotent per (event, workflow), so retries of a failing effect find the runs already started.
+  await startTriggeredRuns(event);
   // Emit the task as it is now: a late delivery (retry, recovery sweep) must not resurrect a deleted task
   // or overwrite newer state on open boards. Notifications and Slack keep the snapshot, as they did before.
   const current = await prisma.task.findUnique({ where: { id: task.id }, include: TASK_INCLUDE, omit: { descriptionState: true } });
@@ -115,9 +118,8 @@ const taskChanged = (created: boolean) => async (event: OutboxEvent) => {
 
   // On create, only a task with a due date syncs (as before).
   if (current && (!created || task.dueDate)) await syncCalendar(event, projectId, actorId, task.id);
-
-  await startTriggeredRuns(event);
 };
+
 
 export const handlers: Record<string, (event: OutboxEvent) => Promise<void>> = {
   TASK_CREATED: taskChanged(true),

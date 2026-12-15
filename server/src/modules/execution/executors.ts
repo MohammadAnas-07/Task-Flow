@@ -127,8 +127,10 @@ const sendSlackMessage: NodeExecutor = {
     // Scoped by project: another project's integration reads as not found, so its credentials are never used.
     const integration = await prisma.integration.findFirst({ where: { id: integrationId, projectId: runtime.projectId, type: 'SLACK' } });
     if (!integration) return failed('Slack integration not found in this project');
-    const sent: { ok: boolean; error?: string; retryable?: boolean } = await slack.sendSlackMessage(integration, message);
-    if (!sent.ok) return { status: 'failed', error: sent.error ?? 'Slack rejected the message', retryable: sent.retryable === true };
+    const sent: { ok: boolean; error?: string; retryable?: boolean; needsReview?: boolean } = await slack.sendSlackMessage(integration, message);
+    if (!sent.ok) {
+      return { status: 'failed', error: sent.error ?? 'Slack rejected the message', retryable: sent.retryable === true, needsReview: sent.needsReview === true };
+    }
     return { status: 'succeeded', output: { sent: true } };
   },
 };
