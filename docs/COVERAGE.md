@@ -229,7 +229,7 @@ The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
 | `E2.1` | Optimistic UI | TODO | Chunk 31 |
 | `E2.2` | Uncompressed JSON | TODO | Chunk 38 |
 | `E2.3` | Row-at-a-time DB loops | TODO | Chunk 8 |
-| `E2.4` | Single dependency bottleneck | Partial (Redis/queue). Exports run on BullMQ with a 60s per-attempt timeout, 3 attempts, exponential backoff; enqueue fails fast (3s) to a 503 when Redis is down while other routes keep serving; readiness pings Redis with a 1s timeout. Tests: `queues.test.js`, `queues.redis.test.js`, `exportQueue.redis.test.js`, `export.test.js`, `health.test.js`. Open: no circuit breaker; Gemini/Slack/Google timeouts and capacity review not done | Chunk 6 |
+| `E2.4` | Single dependency bottleneck | TODO. Partial (Redis/queue): Exports run on BullMQ with a 60s per-attempt timeout, 3 attempts, exponential backoff; enqueue fails fast (3s) to a 503 when Redis is down while other routes keep serving; readiness pings Redis with a 1s timeout. Tests: `queues.test.js`, `queues.redis.test.js`, `exportQueue.redis.test.js`, `export.test.js`, `health.test.js`. Open: no circuit breaker; Gemini/Slack/Google timeouts and capacity review not done | Chunk 6 |
 | `E2.5` | Server rebuilding HTML per visitor | TODO | Chunk 38 |
 
 ### F
@@ -335,7 +335,7 @@ The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
 
 | ID | Item | Status | Chunk |
 |---|---|---|---|
-| `K1` | Folder structure | Partial. `server/src/modules/` started (TypeScript, ESM): `queues/`, `exports/`, `workers.ts`. Older code stays in `controllers/ services/ routes/ lib/` until each area is touched. Tests: `queues*.test.js`, `exportQueue.redis.test.js` | Chunk 6 |
+| `K1` | Folder structure | TODO. Partial: `server/src/modules/` started (TypeScript, ESM): `queues/`, `exports/`, `workers.ts`. Older code stays in `controllers/ services/ routes/ lib/` until each area is touched. Tests: `queues*.test.js`, `exportQueue.redis.test.js` | Chunk 6 |
 | `K2` | Logic out of UI | TODO | Chunk 13 |
 | `K3` | Remove duplicate/dead code | TODO | Chunk 13 |
 | `K4` | Naming convention | Partial: ESLint wired for server and client (lenient). Naming rule (`camelcase`) not enforced yet | Chunk 2 |
