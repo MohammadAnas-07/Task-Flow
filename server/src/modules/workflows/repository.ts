@@ -9,9 +9,10 @@ import prisma from '../../lib/prisma.js';
 const TX_OPTIONS = { maxWait: 10_000, timeout: 15_000 };
 
 export const WORKFLOW_STATUSES = ['DRAFT', 'ACTIVE', 'INACTIVE', 'ARCHIVED'] as const;
-export const RUN_STATUSES = ['PENDING', 'RUNNING', 'WAITING', 'SUCCEEDED', 'FAILED', 'CANCELLED'] as const;
+export const RUN_STATUSES = ['PENDING', 'QUEUED', 'RUNNING', 'WAITING', 'SUCCEEDED', 'FAILED', 'CANCELLED'] as const;
 export const TERMINAL_RUN_STATUSES = ['SUCCEEDED', 'FAILED', 'CANCELLED'] as const;
-export const STEP_STATUSES = ['PENDING', 'RUNNING', 'SUCCEEDED', 'FAILED', 'SKIPPED'] as const;
+// NEEDS_REVIEW: an external side effect may or may not have happened (crash or timeout mid-call); never retried blindly.
+export const STEP_STATUSES = ['PENDING', 'RUNNING', 'WAITING', 'SUCCEEDED', 'FAILED', 'SKIPPED', 'NEEDS_REVIEW'] as const;
 export const APPROVAL_DECISIONS = ['APPROVED', 'REJECTED'] as const;
 
 export type WorkflowStatus = (typeof WORKFLOW_STATUSES)[number];
@@ -110,7 +111,7 @@ export const listVersions = (projectId: string, workflowId: string) =>
 // Idempotent on (workflowId, idempotencyKey): a repeat returns the existing run with created=false.
 export const createRun = async (
   projectId: string,
-  data: { workflowVersionId: string; idempotencyKey: string; triggerPayload?: unknown }
+  data: { workflowVersionId: string; idempotencyKey: string; triggerPayload?: unknown; context?: unknown; depth?: number }
 ) => {
   const version = await prisma.workflowVersion.findFirst({
     where: { id: data.workflowVersionId, workflow: { projectId } },
@@ -126,6 +127,8 @@ export const createRun = async (
         workflowVersionId: data.workflowVersionId,
         idempotencyKey: data.idempotencyKey,
         triggerPayload: summarize(data.triggerPayload),
+        context: summarize(data.context),
+        depth: data.depth,
         expiresAt: new Date(Date.now() + RUN_RETENTION_MS),
       },
     });
