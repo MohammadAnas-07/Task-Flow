@@ -2,7 +2,22 @@
 
 Update at the end of every chunk. Newest first.
 
-## Current state (2026-12-15, after Chunk 8, PR draft, not merged)
+## Current state (2026-12-15, after Chunk 9, PR draft, not merged)
+- Chunk 9 (E1.3 partial, E1.20): workflow data model + repository in `server/src/modules/workflows/` (`repository.ts`, `index.ts` retention job). No HTTP routes, no engine.
+- Models: `Workflow` (`latestVersion` counter), `WorkflowVersion` (immutable), `WorkflowRun` (has `projectId` too), `WorkflowStepRun`, `ScheduledWorkflow`, `WorkflowApproval`. Statuses are strings checked against `as const` arrays in `repository.ts` (Zod is not installed; not added). Actor ids are plain strings without FKs.
+- Migrations exist now: `prisma/migrations/0_init` (baseline = schema before Chunk 9) and `1_workflow_model` (tables, CHECK size backstops, immutability trigger). Schema changes go through migrations from now on; the old "`db push` on prod" steps are retired. `db push` never creates triggers or CHECKs.
+- Immutability: trigger `WorkflowVersion_immutable` rejects UPDATE always and DELETE unless the parent `Workflow` row is already gone (cascade). The repository has no version update/delete function.
+- Version numbering: publish runs `UPDATE "Workflow" SET latestVersion = latestVersion + 1 WHERE id AND projectId` in one transaction (row lock serialises publishers); `@@unique([workflowId, versionNumber])` is the backstop. No advisory locks (transaction-mode pooler).
+- Tenant scoping: every repository function takes `projectId`; reads use `findFirst` with `projectId` (directly or through the parent relation), writes put `projectId` in the `where`/`connect` filter. Never `findUnique` by id alone. Unknown or foreign ids return `null`/`false`.
+- Idempotency: `createRun` with an existing `(workflowId, idempotencyKey)` returns the existing run (`created: false`). Step runs unique on `(runId, nodeId, attempt)`; approvals on `(runId, nodeId)`.
+- Size caps: JSON summaries 8 KB (bigger ones are stored as `{ truncated, bytes, preview }`), error text 2000 chars; the DB CHECKs (64 KB / 4000 chars) only stop writers that bypass the repository.
+- Retention: `WorkflowRun.expiresAt` (default 30 days). `workflow-run-cleanup-daily` at 03:07 (inside the hourly DB wake) deletes finished runs past it; steps and approvals cascade. Unfinished runs are kept.
+- CI: `prisma migrate deploy` + `migrate diff --exit-code` drift check replace `db push`. Render build is unchanged (no `migrate deploy` there yet).
+- E1.20: prod `DATABASE_URL` already uses the Neon `-pooler` host with `connection_limit=10`. No `directUrl`: Prisma has no env fallback, and every CLI command fails (P1012) when it is unset. Run CLI migration commands by hand with the direct host (hostname without `-pooler`).
+- Prod needs, before merge: baseline verify + `migrate resolve --applied 0_init`, then the `1_workflow_model` SQL in the Neon console, then `migrate resolve --applied 1_workflow_model` (steps in the Chunk 9 PR).
+- Server `npm test` with DB + Redis: 25 suites / 296 tests. Lint 0 errors.
+
+## Previous state (after Chunk 8)
 - Chunk 8 (E2.3): transactional outbox in `server/src/modules/events/` (`outbox.ts` write/publish/dispatch/sweep, `handlers.ts` side effects, `index.ts` workers + schedulers).
 - `EventOutbox` table (no FKs; `status` String PENDING/PUBLISHED/DEAD; `handled` String[] of handler keys already run). Prod needs the SQL in the Chunk 8 PR before the code deploys, or every task write returns 500.
 - Writes: `createTask`, `updateTask`, `deleteTask`, `createComment`, `addMember` write the row with `recordEvent(tx, ...)` inside `prisma.$transaction(fn, TX_OPTIONS)` (maxWait 10s, timeout 15s for Neon cold starts), then `publish(id)` fire-and-forget. `logActivity` stays in the controller (not a side effect of the event).

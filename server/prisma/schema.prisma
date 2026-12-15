@@ -67,6 +67,8 @@ model Project {
   savedViews   SavedView[]
   integrations Integration[]
   exportJobs   ExportJob[]
+  workflows    Workflow[]
+  workflowRuns WorkflowRun[]
 }
 
 model ProjectMember {
@@ -271,4 +273,116 @@ model EventOutbox {
   lastError   String?
 
   @@index([status, createdAt])
+}
+
+// Workflow automation (modules/workflows). Tenant = Project: every row is reachable from projectId and
+// the repository scopes every query by it. Statuses are strings checked in TypeScript (no DB enums).
+// Actor ids (createdById, publishedById, requestedById, decidedById) are plain strings without foreign
+// keys: audit history survives user deletion, and a SET NULL foreign key would UPDATE immutable versions.
+model Workflow {
+  id            String   @id @default(cuid())
+  projectId     String
+  name          String
+  description   String?
+  status        String   @default("DRAFT") // DRAFT | ACTIVE | INACTIVE | ARCHIVED
+  latestVersion Int      @default(0) // bumped in the publish transaction; the row lock serialises publishes
+  createdById   String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  project   Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  versions  WorkflowVersion[]
+  runs      WorkflowRun[]
+  schedules ScheduledWorkflow[]
+
+  @@index([projectId, status])
+}
+
+// Immutable: a trigger (migration 1_workflow_model) rejects UPDATE, and DELETE unless the workflow is gone.
+model WorkflowVersion {
+  id            String   @id @default(cuid())
+  workflowId    String
+  versionNumber Int
+  definition    Json
+  publishedAt   DateTime @default(now())
+  publishedById String?
+
+  workflow Workflow      @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  runs     WorkflowRun[]
+
+  @@unique([workflowId, versionNumber])
+}
+
+model WorkflowRun {
+  id                String    @id @default(cuid())
+  projectId         String
+  workflowId        String
+  workflowVersionId String
+  status            String    @default("PENDING") // PENDING | RUNNING | WAITING | SUCCEEDED | FAILED | CANCELLED
+  idempotencyKey    String
+  triggerPayload    Json? // capped summary, not the raw payload
+  errorSummary      String?
+  createdAt         DateTime  @default(now())
+  startedAt         DateTime?
+  completedAt       DateTime?
+  expiresAt         DateTime // retention: the daily cleanup deletes finished runs past this
+
+  project   Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  workflow  Workflow           @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  version   WorkflowVersion    @relation(fields: [workflowVersionId], references: [id], onDelete: Cascade)
+  steps     WorkflowStepRun[]
+  approvals WorkflowApproval[]
+
+  @@unique([workflowId, idempotencyKey])
+  @@index([projectId, status])
+  @@index([workflowId, createdAt])
+  @@index([status, startedAt])
+  @@index([expiresAt])
+}
+
+model WorkflowStepRun {
+  id            String    @id @default(cuid())
+  runId         String
+  nodeId        String
+  attempt       Int       @default(1)
+  status        String    @default("PENDING") // PENDING | RUNNING | SUCCEEDED | FAILED | SKIPPED
+  inputSummary  Json?
+  outputSummary Json?
+  errorMessage  String?
+  startedAt     DateTime?
+  completedAt   DateTime?
+
+  run WorkflowRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@unique([runId, nodeId, attempt])
+}
+
+model ScheduledWorkflow {
+  id                 String    @id @default(cuid())
+  workflowId         String
+  scheduleExpression String
+  timezone           String    @default("UTC")
+  nextExecutionAt    DateTime?
+  isActive           Boolean   @default(true)
+
+  workflow Workflow @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+
+  @@index([isActive, nextExecutionAt])
+  @@index([workflowId])
+}
+
+model WorkflowApproval {
+  id            String    @id @default(cuid())
+  runId         String
+  nodeId        String
+  requestedById String?
+  decidedById   String?
+  decision      String    @default("PENDING") // PENDING | APPROVED | REJECTED
+  comment       String?
+  createdAt     DateTime  @default(now())
+  decidedAt     DateTime?
+
+  run WorkflowRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@unique([runId, nodeId])
 }
