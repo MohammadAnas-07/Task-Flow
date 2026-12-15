@@ -2,7 +2,7 @@ const { verifyToken } = require('../lib/token');
 const prisma = require('../lib/prisma');
 const { encryptToken } = require('../lib/crypto');
 const { isProjectMember } = require('../lib/access');
-const { createState, consumeState } = require('../lib/oauthState');
+const { createState, consumeState, OAuthStateUnavailableError } = require('../lib/oauthState');
 const { exchangeSlackCode } = require('../services/slack.service');
 const { getGoogleCalendarAuthUrl, exchangeGoogleCalendarCode } = require('../services/googleCalendar.service');
 const logger = require('../lib/logger');
@@ -28,7 +28,7 @@ const issueIntegrationState = async (req, res, purpose) => {
 
 // Validates the callback: signed state, same logged-in user, still a project member.
 const verifyIntegrationCallback = async (req, purpose) => {
-  const data = consumeState(req.query.state, purpose);
+  const data = await consumeState(req.query.state, purpose);
   if (!data || !req.query.code) return null;
   const userId = await cookieUserId(req);
   if (!userId || userId !== data.userId) return null;
@@ -55,6 +55,12 @@ const getSlackAuthUrl = async (req, res) => {
   }
 };
 
+// Nonce store down: fail closed with a clear 503 instead of accepting a possibly replayed state.
+const stateUnavailable = (res, err) => {
+  logger.warn({ err }, 'OAuth state store unavailable');
+  return res.status(503).json({ error: 'Connecting integrations is temporarily unavailable. Please try again in a minute.' });
+};
+
 const handleSlackCallback = async (req, res) => {
   try {
     const verified = await verifyIntegrationCallback(req, 'slack');
@@ -79,6 +85,7 @@ const handleSlackCallback = async (req, res) => {
 
     res.redirect(`${clientUrl()}/projects/${projectId}?integration_success=slack`);
   } catch (err) {
+    if (err instanceof OAuthStateUnavailableError) return stateUnavailable(res, err);
     logger.error({ err }, 'Slack OAuth callback error');
     res.redirect(`${clientUrl()}/projects?integration_error=slack`);
   }
@@ -123,6 +130,7 @@ const handleGoogleCalendarCallback = async (req, res) => {
 
     res.redirect(`${clientUrl()}/projects/${projectId}?integration_success=google_calendar`);
   } catch (err) {
+    if (err instanceof OAuthStateUnavailableError) return stateUnavailable(res, err);
     logger.error({ err }, 'Google Calendar callback error');
     res.redirect(`${clientUrl()}/projects?integration_error=google_calendar`);
   }

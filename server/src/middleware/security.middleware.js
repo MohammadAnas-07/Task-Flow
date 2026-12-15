@@ -1,5 +1,6 @@
 // @ts-check
 const { rateLimit } = require('express-rate-limit');
+const { FallbackStore } = require('../modules/ratelimit/index.ts');
 const logger = require('../lib/logger');
 
 // Exact browser origins allowed to call the API with cookies (CORS, CSRF and Socket.io share this list).
@@ -68,19 +69,20 @@ const noStore = (req, res, next) => {
 const TOO_MANY = { error: 'Too many requests. Please try again later.' };
 
 // Keyed by req.ip, which honours `trust proxy` (1 hop on Render): client-sent X-Forwarded-For entries are ignored.
-/** @param {number} limit @param {number} windowMs @param {Partial<import('express-rate-limit').Options>} [extra] */
-const limiter = (limit, windowMs, extra = {}) =>
-  rateLimit({ windowMs, limit, standardHeaders: 'draft-7', legacyHeaders: false, message: TOO_MANY, ...extra });
+// Counts live in Redis (shared by all instances); `name` is the key prefix and must be unique per limiter.
+/** @param {string} name @param {number} limit @param {number} windowMs @param {Partial<import('express-rate-limit').Options>} [extra] */
+const limiter = (name, limit, windowMs, extra = {}) =>
+  rateLimit({ windowMs, limit, standardHeaders: 'draft-7', legacyHeaders: false, message: TOO_MANY, store: new FallbackStore(name), ...extra });
 
 const MINUTE = 60 * 1000;
 
 const limits = {
   // Generous: drag-and-drop sends bursts and teams share one office IP.
-  api: limiter(600, 5 * MINUTE, { skip: (req) => req.method === 'OPTIONS' || req.path === '/health' }),
-  search: limiter(60, MINUTE),
-  ai: limiter(10, 15 * MINUTE),
-  export: limiter(10, 15 * MINUTE),
-  oauth: limiter(20, 15 * MINUTE),
+  api: limiter('api', 600, 5 * MINUTE, { skip: (req) => req.method === 'OPTIONS' || req.path === '/health' }),
+  search: limiter('search', 60, MINUTE),
+  ai: limiter('ai', 10, 15 * MINUTE),
+  export: limiter('export', 10, 15 * MINUTE),
+  oauth: limiter('oauth', 20, 15 * MINUTE),
 };
 
 // Body-parser errors carry a status and type; everything else is a 500. Never echo err.message.
@@ -99,4 +101,4 @@ const errorHandler = (err, req, res, next) => {
   res.status(500).json({ error: 'Internal server error' });
 };
 
-module.exports = { allowedOrigins, requireAllowedOrigin, rejectUnsafeInput, noStore, limits, errorHandler, hasForbiddenKey };
+module.exports = { limiter, allowedOrigins, requireAllowedOrigin, rejectUnsafeInput, noStore, limits, errorHandler, hasForbiddenKey };

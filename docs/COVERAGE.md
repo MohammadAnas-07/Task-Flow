@@ -202,7 +202,7 @@ The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
 | ID | Item | Status | Chunk |
 |---|---|---|---|
 | `E1.1` | Cache API responses | TODO | Chunk 38 |
-| `E1.2` | Stateless app / load balancer | TODO | Chunk 7 |
+| `E1.2` | Stateless app / load balancer | DONE: Socket.io Redis adapter (`modules/realtime`), Yjs state in DB with version compare-and-set plus cross-instance sync, rate limits in Redis (`modules/ratelimit`, memory fallback), OAuth nonces in Redis (503 when down), socket size/rate/payload limits. Tested in `realtime.test.js` (two instances on one Redis under `RUN_REDIS_TESTS=1`) | Chunk 7 |
 | `E1.3` | DB indexes | TODO | Chunk 9 |
 | `E1.4` | Compress images | TODO | Chunk 38 |
 | `E1.5` | Loading skeletons | TODO | Chunk 27 |

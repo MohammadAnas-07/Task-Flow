@@ -4,6 +4,7 @@ const cookie = require('cookie');
 const prisma = require('./prisma');
 const { isProjectMember } = require('./access');
 const logger = require('./logger');
+const { MAX_HTTP_BUFFER_SIZE, guardSocket } = require('../modules/realtime/index.ts');
 
 let io = null;
 
@@ -14,6 +15,7 @@ const initSocket = (server, allowedOrigins) => {
       credentials: true,
     },
     transports: ['websocket', 'polling'],
+    maxHttpBufferSize: MAX_HTTP_BUFFER_SIZE,
     // The cors option does not cover the websocket transport. Browsers always send Origin, so a foreign
     // Origin is a cross-site page riding the user's cookie; clients without Origin must bring a token anyway.
     allowRequest: (req, callback) => {
@@ -52,7 +54,10 @@ const initSocket = (server, allowedOrigins) => {
     }
   });
 
+  // Every emit below goes through io/socket rooms, which the Redis adapter (modules/realtime) shares
+  // across instances. Per-socket state lives in socket.data, never in module-level maps.
   io.on('connection', (socket) => {
+    guardSocket(socket);
     const userId = socket.user?.userId;
     logger.info(`Socket connected: ${socket.id} (User: ${userId})`);
 

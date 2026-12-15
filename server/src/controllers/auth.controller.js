@@ -1,7 +1,7 @@
 const bcrypt = require('bcryptjs');
 const prisma = require('../lib/prisma');
 const axios = require('axios');
-const { createState, consumeState, safeEqual } = require('../lib/oauthState');
+const { createState, consumeState, safeEqual, OAuthStateUnavailableError } = require('../lib/oauthState');
 const { signToken, verifyToken, TOKEN_TTL_SECONDS } = require('../lib/token');
 const { disconnectUserSockets } = require('../lib/socket');
 const { normalizeEmail, findUserByEmail, isEmailTaken } = require('../lib/userLookup');
@@ -187,12 +187,19 @@ const issueLoginState = async (req, res, provider) => {
 };
 
 // Returns the state data if it is valid and was issued to this browser, else null.
-const verifyLoginState = (req, res, provider) => {
-  const data = consumeState(req.query.state, `login_${provider}`);
+// Throws OAuthStateUnavailableError when the nonce store is down (see stateUnavailable).
+const verifyLoginState = async (req, res, provider) => {
+  const data = await consumeState(req.query.state, `login_${provider}`);
   const browserNonce = req.cookies?.[OAUTH_STATE_COOKIE];
   res.clearCookie(OAUTH_STATE_COOKIE, { ...oauthStateCookieOptions, maxAge: undefined });
   if (!data || !browserNonce || !safeEqual(data.nonce, browserNonce)) return null;
   return data;
+};
+
+// Nonce store down: fail closed with a clear 503 instead of accepting a possibly replayed state.
+const stateUnavailable = (res, err) => {
+  logger.warn({ err }, 'OAuth state store unavailable');
+  return res.status(503).json({ error: 'Sign-in is temporarily unavailable. Please try again in a minute.' });
 };
 
 const googleRedirectUri = (req) =>
@@ -212,7 +219,13 @@ const googleLogin = async (req, res) => {
 };
 
 const googleCallback = async (req, res) => {
-  const stateData = verifyLoginState(req, res, 'google');
+  let stateData;
+  try {
+    stateData = await verifyLoginState(req, res, 'google');
+  } catch (err) {
+    if (err instanceof OAuthStateUnavailableError) return stateUnavailable(res, err);
+    throw err;
+  }
   if (!stateData) return loginError(res, 'invalid_state');
 
   try {
@@ -257,7 +270,13 @@ const githubLogin = async (req, res) => {
 };
 
 const githubCallback = async (req, res) => {
-  const stateData = verifyLoginState(req, res, 'github');
+  let stateData;
+  try {
+    stateData = await verifyLoginState(req, res, 'github');
+  } catch (err) {
+    if (err instanceof OAuthStateUnavailableError) return stateUnavailable(res, err);
+    throw err;
+  }
   if (!stateData) return loginError(res, 'invalid_state');
 
   try {

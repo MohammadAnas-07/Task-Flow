@@ -85,6 +85,9 @@ model Task {
   id                    String       @id @default(cuid())
   title                 String
   description           String?
+  // Collaborative editor state (Yjs update) and its compare-and-set version; see lib/yjs.js.
+  descriptionState      Bytes?
+  descriptionVersion    Int          @default(0)
   status                TaskStatus   @default(TODO)
   priority              TaskPriority @default(MEDIUM)
   dueDate               DateTime?
