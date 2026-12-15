@@ -2,7 +2,20 @@
 
 Update at the end of every chunk. Newest first.
 
-## Current state (2026-12-15, after Chunk 7)
+## Current state (2026-12-15, after Chunk 8, PR draft, not merged)
+- Chunk 8 (E2.3): transactional outbox in `server/src/modules/events/` (`outbox.ts` write/publish/dispatch/sweep, `handlers.ts` side effects, `index.ts` workers + schedulers).
+- `EventOutbox` table (no FKs; `status` String PENDING/PUBLISHED/DEAD; `handled` String[] of handler keys already run). Prod needs the SQL in the Chunk 8 PR before the code deploys, or every task write returns 500.
+- Writes: `createTask`, `updateTask`, `deleteTask`, `createComment`, `addMember` write the row with `recordEvent(tx, ...)` inside `prisma.$transaction(fn, TX_OPTIONS)` (maxWait 10s, timeout 15s for Neon cold starts), then `publish(id)` fire-and-forget. `logActivity` stays in the controller (not a side effect of the event).
+- Publish: no REDIS_URL (local/tests) dispatches inline; otherwise enqueue on `outbox` (jobId = event id) and `SET outbox:pending`. Redis down: write still succeeds; flag set again on the shared connection's next `ready`; hourly recovery sweep catches the rest.
+- Dispatch: row PUBLISHED/DEAD = no-op (durable dedup; BullMQ keeps only 100 completed jobs). Each effect runs under a key (`notify`, `slack:<integrationId>`, `calendar`, ...) appended to `handled`, so a retry after partial success does not repeat it. Last failed attempt sets DEAD with `lastError`.
+- Slack and Calendar services now throw (`postSlackEvent` per integration, `syncTaskToGoogleCalendar`, `removeGoogleCalendarTaskEvent`), so the dispatcher retries; `sendSlackEventNotification` is gone. The Calendar handler re-reads the task row, so out-of-order retries sync the current state.
+- Schedules (BullMQ job schedulers, all DB jobs at minute 7 of the hour, `HOURLY_DB_PATTERN` in `modules/queues`): `outbox-flag-check` every 60s reads only Redis (GETDEL `outbox:pending`, then queries the DB only if it was set); `outbox-recovery-sweep`, `deadline-check-hourly`, `export-cleanup-hourly` (now also fails PENDING/PROCESSING exports older than 30 min and notifies the owner) at :07; `outbox-prune-daily` at 03:07 deletes PUBLISHED rows older than 7 days. Idle: 1 Neon wake per hour.
+- The 10-minute `setInterval` deadline loop is gone. Reminders now run hourly (same 24h window, same 12h dedup by assignee + title). Without REDIS_URL no schedulers run, so local dev gets no deadline reminders.
+- Events need a worker: RUN_WORKER_INLINE=true (Render) or `node src/worker.js`. A standalone worker still has no `io` (see Chunk 7 gap), so its socket emits are dropped.
+- Tests: `events.db.test.js` (16; needs RUN_DB_TESTS=1, Redis block also RUN_REDIS_TESTS=1). Local full run with DB + Redis: 24 suites / 281 tests. Rerunning locally within 15 min fails auth/authz rate-limit tests (keys left in Redis): `redis-cli FLUSHALL` first.
+- Socket emits from events re-read the task (`TASK_INCLUDE`, Yjs state omitted), so a late delivery never resurrects a deleted task or overwrites newer state; a deleted task gets no emit. The create emit now lands after the HTTP response; `ProjectDetail` dedupes by id on both paths.
+
+## Previous state (after Chunk 7)
 - Chunk 7 merged (PR #36, E1.2): Socket.io Redis adapter, socket limits, Yjs safe across instances, rate limits and OAuth nonces in Redis.
 - Chunk 7 deployed 2026-12-15. Prod check: `/api/health/ready` ready, socket handshake over polling and WebSocket from the Vercel origin (`maxPayload` 540672), live collab edits seen in two tabs. A brief "Offline (Changes buffered)" during the deploy restart cleared on reconnect.
 - Redis client: `modules/queues` `redisConnection()` (shared) and `subscriberConnection()` (adapter sub, closed by `closeQueues`). One client app-wide.

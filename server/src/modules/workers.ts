@@ -2,8 +2,10 @@
 // src/worker.js start exactly the same set.
 import logger from '../lib/logger.js';
 import { startExportWorkers } from './exports/index.ts';
+import { startEventWorkers } from './events/index.ts';
 
 export const startWorkers = async (): Promise<void> => {
   await startExportWorkers();
+  await startEventWorkers();
   logger.info('Background workers started');
 };

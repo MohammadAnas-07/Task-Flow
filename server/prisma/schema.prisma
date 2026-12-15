@@ -255,3 +255,20 @@ model Activity {
   userId    String?
   user      User?        @relation("UserActivities", fields: [userId], references: [id], onDelete: SetNull)
 }
+
+// Transactional outbox: written in the same transaction as the task/project change, dispatched by
+// modules/events. No foreign keys, so a TASK_DELETED row survives the task's cascade.
+model EventOutbox {
+  id          String    @id @default(cuid())
+  type        String
+  aggregateId String
+  payload     Json
+  status      String    @default("PENDING") // PENDING | PUBLISHED | DEAD
+  attempts    Int       @default(0)
+  handled     String[]  @default([]) // handler keys already run, so a redelivery skips them
+  createdAt   DateTime  @default(now())
+  publishedAt DateTime?
+  lastError   String?
+
+  @@index([status, createdAt])
+}

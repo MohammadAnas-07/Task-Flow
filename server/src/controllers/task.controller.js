@@ -1,9 +1,7 @@
 const prisma = require('../lib/prisma');
-const { notifyUser, logActivity } = require('../services/notification.service');
-const { emitToProject, emitToUser } = require('../lib/socket');
+const { logActivity } = require('../services/notification.service');
 const { isProjectMember } = require('../lib/access');
-const { sendSlackEventNotification } = require('../services/slack.service');
-const { syncTaskToGoogleCalendar, removeGoogleCalendarTaskEvent } = require('../services/googleCalendar.service');
+const { recordEvent, publish, TX_OPTIONS } = require('../modules/events/index.ts');
 const logger = require('../lib/logger');
 
 const getTasks = async (req, res) => {
@@ -85,64 +83,43 @@ const createTask = async (req, res) => {
 
     const formattedTags = Array.isArray(tags) ? tags : typeof tags === 'string' ? tags.split(',').map(t => t.trim()).filter(Boolean) : [];
 
-    const task = await prisma.task.create({
-      data: {
-        title,
-        description,
-        priority: priority || 'MEDIUM',
-        status: status || 'TODO',
-        assigneeId: assigneeId || null,
-        dueDate: dueDate ? new Date(dueDate) : null,
-        tags: formattedTags,
-        order: typeof order === 'number' ? order : 0,
+    // The task and its event commit together; notifications, socket, Slack and Calendar run from the event.
+    const { task, eventId } = await prisma.$transaction(async (tx) => {
+      const task = await tx.task.create({
+        data: {
+          title,
+          description,
+          priority: priority || 'MEDIUM',
+          status: status || 'TODO',
+          assigneeId: assigneeId || null,
+          dueDate: dueDate ? new Date(dueDate) : null,
+          tags: formattedTags,
+          order: typeof order === 'number' ? order : 0,
+          projectId,
+          creatorId: userId,
+        },
+        include: {
+          assignee: { select: { id: true, name: true, email: true } },
+          creator: { select: { id: true, name: true, email: true } },
+          comments: true,
+        },
+      });
+      const event = await recordEvent(tx, 'TASK_CREATED', task.id, {
         projectId,
-        creatorId: userId,
-      },
-      include: {
-        assignee: { select: { id: true, name: true, email: true } },
-        creator: { select: { id: true, name: true, email: true } },
-        comments: true,
-      },
-    });
+        actorId: userId,
+        task,
+        assignedTo: assigneeId && assigneeId !== userId ? assigneeId : null,
+      });
+      return { task, eventId: event.id };
+    }, TX_OPTIONS);
+    publish(eventId);
 
-    // Activity Log
     await logActivity({
       projectId,
       userId,
       action: 'TASK_CREATED',
       details: `Created task "${task.title}"`
     });
-
-    // Notify assignee via DB and Socket
-    if (assigneeId && assigneeId !== userId) {
-      const notif = await notifyUser({
-        userId: assigneeId,
-        type: 'TASK_ASSIGNED',
-        title: 'New Task Assigned',
-        message: `You were assigned: ${task.title}`,
-      });
-
-      emitToUser(assigneeId, 'task_assigned', {
-        notification: notif,
-        task,
-      });
-    }
-
-    // Broadcast real-time socket event to project room
-    emitToProject(projectId, 'task_created', { task });
-
-    // Integrations & Sync: Slack notification + Google Calendar sync
-    sendSlackEventNotification({
-      projectId,
-      eventType: 'TASK_CREATED',
-      title: 'New Task Created',
-      message: `Created task "${task.title}"`,
-      task,
-    });
-
-    if (task.dueDate) {
-      syncTaskToGoogleCalendar(task, projectId, userId);
-    }
 
     res.status(201).json({ task });
   } catch (err) {
@@ -192,33 +169,34 @@ const updateTask = async (req, res) => {
       if (order !== undefined) updateData.order = typeof order === 'number' ? order : task.order;
     }
 
-    const updatedTask = await prisma.task.update({
-      where: { id: taskId },
-      data: updateData,
-      include: {
-        assignee: { select: { id: true, name: true, email: true } },
-        creator: { select: { id: true, name: true, email: true } },
-        comments: {
-          include: { user: { select: { id: true, name: true, email: true } } },
+    const statusChanged = status !== undefined && status !== task.status;
+    const { updatedTask, eventId } = await prisma.$transaction(async (tx) => {
+      const updatedTask = await tx.task.update({
+        where: { id: taskId },
+        data: updateData,
+        include: {
+          assignee: { select: { id: true, name: true, email: true } },
+          creator: { select: { id: true, name: true, email: true } },
+          comments: {
+            include: { user: { select: { id: true, name: true, email: true } } },
+          },
         },
-      },
-    });
-
-    if (isAdmin && assigneeId !== undefined && assigneeId !== task.assigneeId && assigneeId && assigneeId !== userId) {
-      const notif = await notifyUser({
-        userId: assigneeId,
-        type: 'TASK_ASSIGNED',
-        title: 'New Task Assigned',
-        message: `You were assigned: ${updatedTask.title}`,
       });
-
-      emitToUser(assigneeId, 'task_assigned', {
-        notification: notif,
+      const event = await recordEvent(tx, 'TASK_UPDATED', taskId, {
+        projectId,
+        actorId: userId,
         task: updatedTask,
+        assignedTo:
+          isAdmin && assigneeId !== undefined && assigneeId !== task.assigneeId && assigneeId && assigneeId !== userId
+            ? assigneeId
+            : null,
+        statusChangedTo: statusChanged ? status : null,
       });
-    }
+      return { updatedTask, eventId: event.id };
+    }, TX_OPTIONS);
+    publish(eventId);
 
-    if (status !== undefined && status !== task.status) {
+    if (statusChanged) {
       const action = status === 'DONE' ? 'TASK_COMPLETED' : 'TASK_UPDATED';
       await logActivity({
         projectId,
@@ -226,38 +204,6 @@ const updateTask = async (req, res) => {
         action,
         details: `${action === 'TASK_COMPLETED' ? 'Completed' : 'Updated status of'} task "${updatedTask.title}"`
       });
-
-      if (updatedTask.assigneeId && updatedTask.assigneeId !== userId) {
-        const notif = await notifyUser({
-          userId: updatedTask.assigneeId,
-          type: 'TASK_UPDATED',
-          title: 'Task Updated',
-          message: `Task "${updatedTask.title}" status changed to ${status}`,
-        });
-
-        emitToUser(updatedTask.assigneeId, 'task_updated', {
-          notification: notif,
-          task: updatedTask,
-        });
-      }
-    }
-
-    // Broadcast socket event to project room
-    emitToProject(projectId, 'task_updated', { task: updatedTask });
-
-    // Integrations & Sync: Slack notification + Google Calendar sync
-    sendSlackEventNotification({
-      projectId,
-      eventType: 'TASK_UPDATED',
-      title: 'Task Updated',
-      message: `Updated task "${updatedTask.title}"`,
-      task: updatedTask,
-    });
-
-    if (updatedTask.dueDate) {
-      syncTaskToGoogleCalendar(updatedTask, projectId, userId);
-    } else if (task.googleCalendarEventId) {
-      removeGoogleCalendarTaskEvent(task, projectId, userId);
     }
 
     res.json({ task: updatedTask });
@@ -283,15 +229,18 @@ const deleteTask = async (req, res) => {
       return res.status(404).json({ error: 'Task not found' });
     }
 
-    await prisma.task.delete({ where: { id: taskId } });
-
-    // Remove Google Calendar event if synced
-    if (task.googleCalendarEventId) {
-      removeGoogleCalendarTaskEvent(task, projectId, userId);
-    }
-
-    // Broadcast socket deletion event
-    emitToProject(projectId, 'task_deleted', { taskId });
+    // The event keeps the calendar event id: the task row is gone when the handler runs.
+    const eventId = await prisma.$transaction(async (tx) => {
+      await tx.task.delete({ where: { id: taskId } });
+      const event = await recordEvent(tx, 'TASK_DELETED', taskId, {
+        projectId,
+        actorId: userId,
+        taskId,
+        task: { id: task.id, title: task.title, googleCalendarEventId: task.googleCalendarEventId },
+      });
+      return event.id;
+    }, TX_OPTIONS);
+    publish(eventId);
 
     res.json({ message: 'Task deleted successfully' });
   } catch (err) {
