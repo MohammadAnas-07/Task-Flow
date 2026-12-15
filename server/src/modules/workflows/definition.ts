@@ -24,7 +24,7 @@ export const definitionSchema = z.strictObject({
   schemaVersion: z.literal(1),
   trigger: z.strictObject({ type, config: z.unknown().optional(), position: position.optional() }),
   nodes: z.array(z.strictObject({ id: nodeId, type, config: z.unknown().optional(), position: position.optional() })),
-  edges: z.array(z.strictObject({ source: nodeId, target: nodeId, sourceHandle: z.string().max(32).optional() })),
+  edges: z.array(z.strictObject({ id: z.string().max(64).optional(), source: nodeId, target: nodeId, sourceHandle: z.string().max(32).optional() })),
 });
 
 export type WorkflowDefinition = z.infer<typeof definitionSchema>;

@@ -44,6 +44,26 @@ describe('workflow definition validation', () => {
     expect(result).toEqual({ ok: true, definition: expect.objectContaining({ schemaVersion: 1 }) });
   });
 
+  test('accepts the BLUEPRINT 6.3 example (versioned, Slack via integrationId, React Flow edge ids)', () => {
+    const result = validateDefinition({
+      schemaVersion: 1,
+      trigger: { type: 'task.created' },
+      nodes: [
+        { id: 'condition_1', type: 'condition', config: { field: 'task.priority', operator: 'equals', value: 'HIGH' } },
+        {
+          id: 'slack_1',
+          type: 'action.slack.send_message',
+          config: { integrationId: 'int_1', message: 'High priority task created: {{task.title}}' },
+        },
+      ],
+      edges: [
+        { id: 'e1', source: 'trigger', target: 'condition_1' },
+        { id: 'e2', source: 'condition_1', sourceHandle: 'true', target: 'slack_1' },
+      ],
+    });
+    expect(result.ok).toBe(true);
+  });
+
   test('accepts positions and every MVP node type', () => {
     const nodes = [
       { id: 'a', type: 'action.task.create', config: { title: 'Follow up {{task.title}}', priority: 'HIGH' }, position: { x: 1, y: 2 } },

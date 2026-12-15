@@ -11,7 +11,7 @@ Update at the end of every chunk. Newest first.
 - `conditions.ts`: rules and and/or groups (depth 4, 50 rules). Strict equality, numbers only for gt/gte/lt/lte, `in` needs a list, no regex. Missing field = false for every operator (not_equals and is_empty included).
 - `template.ts`: `{{dotted.path}}` only, via `path.ts` (own data properties of plain objects/arrays, array indexes only, no getters, no functions, banned prototype keys). Bad or missing placeholders render `''` plus a warning. Caps: input/output 10k chars, value 2k, 100 placeholders. `escape: 'slack'` escapes substituted values only (`lib/escape.js`). `templateString()` rejects invalid placeholders when a definition is saved.
 - No-eval: ESLint `no-eval`, `no-implied-eval`, `no-new-func` (whole server) plus a grep test over `modules/workflows/*.ts` (also bans `require(`, dynamic `import(`, `child_process`, `vm`; keep those words out of comments there).
-- Tests: `workflowLogic.test.js` (49, no DB). Local run without DB: 20 suites pass, 6 DB suites skipped.
+- Tests: `workflowLogic.test.js` (50, no DB, includes the BLUEPRINT 6.3 example). Local run without DB: 20 suites pass, 6 DB suites skipped.
 
 ## Previous state (after Chunk 9)
 - Chunk 9 (E1.3 partial, E1.20): workflow data model + repository in `server/src/modules/workflows/` (`repository.ts`, `index.ts` retention job). No HTTP routes, no engine.

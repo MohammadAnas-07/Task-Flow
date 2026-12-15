@@ -12,7 +12,7 @@ const TASK_PRIORITIES = ['LOW', 'MEDIUM', 'HIGH'] as const;
 
 export type NodeKind = 'trigger' | 'condition' | 'action' | 'end';
 
-// BLUEPRINT 6.4. Implementations come with the execution engine.
+// BLUEPRINT 6.4. Implementations come with the execution engine. validate() returns issues instead of throwing.
 export type WorkflowContext = Readonly<Record<string, unknown>>;
 export type NodeResult =
   | { status: 'succeeded'; output?: Record<string, unknown>; handle?: string }
@@ -22,7 +22,7 @@ export type ValidationResult = { success: true; config: unknown } | { success: f
 export interface WorkflowNodeExecutor {
   type: string;
   validate(config: unknown): ValidationResult;
-  execute(input: unknown, config: unknown, context: WorkflowContext): Promise<NodeResult>;
+  execute(context: WorkflowContext, config: unknown): Promise<NodeResult>;
 }
 
 export type NodeDefinition = {
