@@ -1,10 +1,12 @@
 const js = require('@eslint/js');
 const globals = require('globals');
+const tseslint = require('typescript-eslint');
 
 // Lenient start (Chunk 2): likely bugs are errors, style is a warning. Tighten later.
 module.exports = [
   { ignores: ['node_modules/', 'public/', 'coverage/'] },
   js.configs.recommended,
+  ...tseslint.configs.recommended.map((c) => ({ ...c, files: ['**/*.ts'] })),
   {
     files: ['**/*.js'],
     languageOptions: {
@@ -12,6 +14,10 @@ module.exports = [
       sourceType: 'commonjs',
       globals: { ...globals.node },
     },
+  },
+  {
+    // Shared by JS and the new TS modules (src/modules/**/*.ts, ESM).
+    files: ['**/*.js', '**/*.ts'],
     rules: {
       'no-unused-vars': ['warn', { args: 'none', caughtErrors: 'none', ignoreRestSiblings: true }],
       'no-empty': 'error',

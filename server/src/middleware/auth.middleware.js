@@ -1,5 +1,11 @@
+// @ts-check
 const { verifyToken } = require('../lib/token');
 
+/**
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
+ * @param {import('express').NextFunction} next
+ */
 const authMiddleware = async (req, res, next) => {
   const token = req.cookies.token;
 

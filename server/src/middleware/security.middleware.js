@@ -1,3 +1,4 @@
+// @ts-check
 const { rateLimit } = require('express-rate-limit');
 const logger = require('../lib/logger');
 
@@ -7,9 +8,10 @@ const allowedOrigins = () => [
   process.env.NODE_ENV !== 'production' && 'http://localhost:5173',
 ].filter(Boolean);
 
+/** @param {string | undefined} value */
 const originOf = (value) => {
   try {
-    return new URL(value).origin;
+    return new URL(value ?? '').origin;
   } catch {
     return null;
   }
@@ -19,6 +21,7 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 // CSRF defence: auth cookies are SameSite=None in production, so every state-changing request
 // must come from an allowed origin. Browsers always send Origin on cross-site writes; Referer is the fallback.
+/** @type {import('express').RequestHandler} */
 const requireAllowedOrigin = (req, res, next) => {
   if (SAFE_METHODS.has(req.method)) return next();
   const origin = req.get('origin') || originOf(req.get('referer'));
@@ -29,6 +32,7 @@ const requireAllowedOrigin = (req, res, next) => {
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const MAX_DEPTH = 20;
 
+/** @param {any} value @returns {boolean} */
 const hasForbiddenKey = (value, depth = 0) => {
   if (value === null || typeof value !== 'object') return false;
   if (depth > MAX_DEPTH) return true;
@@ -41,6 +45,11 @@ const SAFE_SEGMENT = /^[A-Za-z0-9._-]{0,128}$/;
 // Rejects prototype-pollution keys anywhere in the body or query, any query value that is not a plain
 // string (repeated keys become arrays), and any path segment (route param) outside the id charset,
 // so no route passes an array/object or an oversized id into a Prisma call.
+/**
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
+ * @param {import('express').NextFunction} next
+ */
 const rejectUnsafeInput = (req, res, next) => {
   const queryValues = Object.values(req.query);
   if (hasForbiddenKey(req.body) || hasForbiddenKey(req.query) || queryValues.some((v) => typeof v !== 'string')
@@ -50,6 +59,7 @@ const rejectUnsafeInput = (req, res, next) => {
   next();
 };
 
+/** @type {import('express').RequestHandler} */
 const noStore = (req, res, next) => {
   res.set('Cache-Control', 'private, no-store');
   next();
@@ -58,6 +68,7 @@ const noStore = (req, res, next) => {
 const TOO_MANY = { error: 'Too many requests. Please try again later.' };
 
 // Keyed by req.ip, which honours `trust proxy` (1 hop on Render): client-sent X-Forwarded-For entries are ignored.
+/** @param {number} limit @param {number} windowMs @param {Partial<import('express-rate-limit').Options>} [extra] */
 const limiter = (limit, windowMs, extra = {}) =>
   rateLimit({ windowMs, limit, standardHeaders: 'draft-7', legacyHeaders: false, message: TOO_MANY, ...extra });
 
@@ -73,6 +84,12 @@ const limits = {
 };
 
 // Body-parser errors carry a status and type; everything else is a 500. Never echo err.message.
+/**
+ * @param {any} err
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
+ * @param {import('express').NextFunction} next
+ */
 const errorHandler = (err, req, res, next) => {
   if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Payload too large' });
   if (err.type === 'entity.parse.failed' || err.type === 'encoding.unsupported' || err.type === 'charset.unsupported') {

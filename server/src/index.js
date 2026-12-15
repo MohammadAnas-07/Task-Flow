@@ -10,6 +10,8 @@ const cookieParser = require('cookie-parser');
 const { initSocket } = require('./lib/socket');
 const { registerYjsSocketHandlers, flushAll } = require('./lib/yjs');
 const prisma = require('./lib/prisma');
+const { closeQueues } = require('./modules/queues/index.ts');
+const { startWorkers } = require('./modules/workers.ts');
 const { createShutdown } = require('./lib/shutdown');
 const { checkApproachingDueDates } = require('./services/deadlineCheck.service');
 
@@ -121,8 +123,13 @@ if (require.main === module) {
     logger.info(`Server running with Socket.io on port ${PORT}`);
   });
 
+  // Render free has no background workers, so the API can run them in-process.
+  if (process.env.RUN_WORKER_INLINE === 'true') {
+    startWorkers().catch((err) => logger.error({ err }, 'Inline workers failed to start'));
+  }
+
   const shutdown = createShutdown({
-    server, io, prisma, flushAll, logger,
+    server, io, prisma, flushAll, closeQueues, logger,
     flushReports: () => Sentry.close(2000),
     exit: (code) => process.exit(code),
   });

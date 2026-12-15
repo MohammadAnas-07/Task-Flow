@@ -1,0 +1,20 @@
+{
+  // Type-check only. Node 24 runs .ts directly (type stripping), so nothing is emitted.
+  // New modules are TS (src/modules/**), old code stays JS and is checked only where it opts in with // @ts-check.
+  "compilerOptions": {
+    "target": "es2022",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "types": ["node"],
+    "allowJs": true,
+    "checkJs": false,
+    "noEmit": true,
+    "strict": true,
+    "skipLibCheck": true,
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true
+  },
+  "include": ["src/**/*"],
+  "exclude": ["src/**/__tests__/**"]
+}

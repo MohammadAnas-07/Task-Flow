@@ -157,8 +157,12 @@ Being upfront about what this doesn't do yet:
 ## Local Setup
 
 ### Prerequisites
-- Node.js 18+
-- PostgreSQL (local or hosted, e.g. Neon or Railway)
+- Node.js 24 (the server runs its TypeScript modules directly via Node type stripping)
+- PostgreSQL 16 and Redis 7, or Docker to run both:
+
+```bash
+docker compose up -d   # Postgres on 5432 (taskflow/taskflow), Redis on 6379 with noeviction
+```
 
 ### 1. Clone the repository
 
@@ -189,6 +193,11 @@ CLIENT_URL=http://localhost:5173
 SERVER_URL=http://localhost:5000
 NODE_ENV=development
 PORT=5000
+
+# Background jobs (exports). Required in production.
+REDIS_URL=redis://localhost:6379
+# Run workers inside the API process (Render free). Or run `npm run worker` separately.
+RUN_WORKER_INLINE=true
 
 # OAuth Credentials
 GOOGLE_CLIENT_ID=your_google_id
@@ -241,6 +250,8 @@ Execute full test suite (Socket.io integration + AES-256 token encryption & CSV 
 ```bash
 cd server
 npm test
+npm run typecheck
+RUN_REDIS_TESTS=1 npm test   # also run the real-Redis queue tests (needs docker compose up -d redis)
 ```
 
 ---

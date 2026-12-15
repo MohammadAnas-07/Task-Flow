@@ -20,8 +20,13 @@ describe('startup env validation', () => {
   });
 
   test('requires CLIENT_URL in production', () => {
-    expect(() => validateEnv({ ...good, NODE_ENV: 'production' })).toThrow('CLIENT_URL');
-    expect(() => validateEnv({ ...good, NODE_ENV: 'production', CLIENT_URL: 'https://app.example.com' })).not.toThrow();
+    expect(() => validateEnv({ ...good, NODE_ENV: 'production', REDIS_URL: 'redis://r:6379' })).toThrow('CLIENT_URL');
+    expect(() => validateEnv({ ...good, NODE_ENV: 'production', REDIS_URL: 'redis://r:6379', CLIENT_URL: 'https://app.example.com' })).not.toThrow();
+  });
+
+  test('requires REDIS_URL in production only', () => {
+    expect(() => validateEnv({ ...good, NODE_ENV: 'production', CLIENT_URL: 'https://app.example.com' })).toThrow('REDIS_URL');
+    expect(() => validateEnv(good)).not.toThrow();
   });
 });
 

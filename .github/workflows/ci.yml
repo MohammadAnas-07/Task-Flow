@@ -31,15 +31,27 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     env:
       DATABASE_URL: postgresql://taskflow:taskflow@localhost:5432/taskflow_test
       RUN_DB_TESTS: '1'
+      REDIS_URL: redis://localhost:6379
+      RUN_REDIS_TESTS: '1'
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          # Node 24 runs the TypeScript modules directly (type stripping); keep in sync with server/package.json engines.
+          node-version: '24'
           cache: 'npm'
           cache-dependency-path: server/package-lock.json
 
@@ -48,6 +60,7 @@ jobs:
       # No prisma/migrations folder yet, so sync the schema directly. Switch to `migrate deploy` once migrations exist.
       - run: npx prisma db push --skip-generate
       - run: npm run lint
+      - run: npm run typecheck
       - run: npm test
       - name: Audit dependencies (high+)
         run: npm audit --audit-level=high

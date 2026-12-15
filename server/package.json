@@ -1,17 +1,26 @@
 {
   "name": "team-task-manager-server",
   "version": "1.0.0",
+  "engines": {
+    "node": "24.x"
+  },
   "scripts": {
     "start": "node src/index.js",
+    "worker": "node src/worker.js",
     "dev": "nodemon src/index.js",
     "test": "jest --detectOpenHandles --forceExit",
+    "typecheck": "tsc -p tsconfig.json",
     "postinstall": "prisma generate",
     "lint": "eslint ."
   },
   "jest": {
     "setupFiles": [
       "<rootDir>/jest.setup.js"
-    ]
+    ],
+    "transform": {
+      "\\.ts$": "<rootDir>/jest.ts-transform.js",
+      "\\.jsx?$": "babel-jest"
+    }
   },
   "dependencies": {
     "@google/genai": "^2.9.0",
@@ -19,6 +28,7 @@
     "@sentry/node": "^11.27.0",
     "axios": "^1.18.0",
     "bcryptjs": "^2.4.3",
+    "bullmq": "^6.7.14",
     "cookie-parser": "^1.4.6",
     "cors": "^2.8.5",
     "dotenv": "^16.3.1",
@@ -27,6 +37,7 @@
     "express-validator": "^7.0.1",
     "googleapis": "^173.0.0",
     "helmet": "^8.3.1",
+    "ioredis": "^5.11.1",
     "json2csv": "^6.0.0-alpha.2",
     "jsonwebtoken": "^9.0.2",
     "pdfmake": "^0.3.11",
@@ -39,6 +50,9 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
+    "@types/express": "^4.17.25",
+    "@types/jsonwebtoken": "^9.0.10",
+    "@types/node": "^24.19.5",
     "eslint": "^9.39.5",
     "globals": "^17.15.0",
     "jest": "^30.4.2",
@@ -46,7 +60,9 @@
     "pino-pretty": "^13.2.0",
     "prisma": "^6.0.0",
     "socket.io-client": "^4.8.3",
-    "supertest": "^7.2.2"
+    "supertest": "^7.2.2",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.76.0"
   },
   "overrides": {
     "effect": "^3.22.6",
