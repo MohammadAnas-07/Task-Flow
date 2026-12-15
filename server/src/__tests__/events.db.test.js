@@ -24,6 +24,7 @@ let prisma;
 let owner;
 let member;
 let project;
+let task;
 
 // The events module reads REDIS_URL per call; without it publish() dispatches inline.
 const withoutRedis = async (fn) => {
@@ -45,6 +46,7 @@ if (process.env.RUN_DB_TESTS === '1') {
     project = await prisma.project.create({
       data: { name: tag, ownerId: owner.id, members: { create: { userId: member.id } } },
     });
+    task = await prisma.task.create({ data: { title: 'Ship it', projectId: project.id, creatorId: owner.id, assigneeId: member.id } });
   });
 
   afterAll(async () => {
@@ -68,7 +70,7 @@ const commitEvent = (type, payload) => {
 const taskPayload = (extra = {}) => ({
   projectId: project.id,
   actorId: owner.id,
-  task: { id: `${tag}-task`, title: 'Ship it', assigneeId: member.id, status: 'TODO' },
+  task: { id: task.id, title: 'Ship it', assigneeId: member.id, status: 'TODO' },
   assignedTo: member.id,
   ...extra,
 });
@@ -129,7 +131,7 @@ describeDb('dispatcher idempotency (real database)', () => {
     expect(socket.emitToUser).toHaveBeenCalledTimes(2);
     expect(socket.emitToProject).toHaveBeenCalledTimes(1);
     expect(axios.post).toHaveBeenCalledTimes(1);
-    expect(calendar.syncTaskToGoogleCalendar).toHaveBeenCalledTimes(0); // task row does not exist
+    expect(calendar.syncTaskToGoogleCalendar).toHaveBeenCalledTimes(0); // no due date, nothing to sync
     await prisma.integration.deleteMany({ where: { projectId: project.id } });
   });
 
@@ -157,6 +159,29 @@ describeDb('dispatcher idempotency (real database)', () => {
     expect(socket.emitToProject).toHaveBeenCalledTimes(1);
     expect((await prisma.eventOutbox.findUnique({ where: { id } })).status).toBe('PUBLISHED');
     await prisma.integration.deleteMany({ where: { projectId: project.id } });
+  });
+
+  it('a late TASK_CREATED for a task deleted since emits nothing (no ghost card)', async () => {
+    const socket = require('../lib/socket');
+    const { dispatchEvent } = require('../modules/events/outbox.ts');
+    const { id } = await commitEvent('TASK_CREATED', taskPayload({ task: { id: 'deleted-since', title: 'Ship it', assigneeId: member.id } }));
+    await dispatchEvent(id);
+    expect(socket.emitToProject).not.toHaveBeenCalled();
+    expect(socket.emitToUser).not.toHaveBeenCalled();
+    expect((await prisma.eventOutbox.findUnique({ where: { id } })).status).toBe('PUBLISHED');
+  });
+
+  it('emits the task as it is now, not the snapshot in the event', async () => {
+    const socket = require('../lib/socket');
+    const { dispatchEvent } = require('../modules/events/outbox.ts');
+    const { id } = await commitEvent('TASK_UPDATED', taskPayload({ assignedTo: null, task: { ...taskPayload().task, status: 'IN_PROGRESS' } }));
+    await prisma.task.update({ where: { id: task.id }, data: { status: 'DONE' } });
+    await dispatchEvent(id);
+    const [, event, body] = socket.emitToProject.mock.calls[0];
+    expect(event).toBe('task_updated');
+    expect(body.task.status).toBe('DONE');
+    expect(body.task).not.toHaveProperty('descriptionState');
+    await prisma.task.update({ where: { id: task.id }, data: { status: 'TODO' } });
   });
 
   it('TASK_DELETED removes the calendar event from the payload (the task row is gone)', async () => {

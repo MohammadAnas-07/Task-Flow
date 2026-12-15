@@ -183,7 +183,8 @@ export default function ProjectDetail() {
 
   const handleTaskSuccess = (task, mode) => {
     if (mode === 'create') {
-      setTasks((prev) => [task, ...prev]);
+      // The task_created socket event may arrive first; add the task once.
+      setTasks((prev) => (prev.some((t) => t.id === task.id) ? prev : [task, ...prev]));
     } else {
       setTasks((prev) => prev.map((t) => (t.id === task.id ? task : t)));
     }

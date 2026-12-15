@@ -69,14 +69,24 @@ const syncCalendar = (event: OutboxEvent, projectId: string, actorId: string, ta
     else if (task.googleCalendarEventId) await calendar.removeGoogleCalendarTaskEvent(task, projectId, actorId);
   });
 
+// Same shape the task API returns. The binary Yjs state is left out of socket payloads.
+const TASK_INCLUDE = {
+  assignee: { select: { id: true, name: true, email: true } },
+  creator: { select: { id: true, name: true, email: true } },
+  comments: { include: { user: { select: { id: true, name: true, email: true } } } },
+} as const;
+
 const taskChanged = (created: boolean) => async (event: OutboxEvent) => {
   const { projectId, actorId, task, assignedTo, statusChangedTo } = event.payload as unknown as TaskEventPayload;
+  // Emit the task as it is now: a late delivery (retry, recovery sweep) must not resurrect a deleted task
+  // or overwrite newer state on open boards. Notifications and Slack keep the snapshot, as they did before.
+  const current = await prisma.task.findUnique({ where: { id: task.id }, include: TASK_INCLUDE, omit: { descriptionState: true } });
 
   if (assignedTo) {
     const notified = await notifyOnce(event, 'notify:assigned', [
       { userId: assignedTo, type: 'TASK_ASSIGNED', title: 'New Task Assigned', message: `You were assigned: ${task.title}` },
     ]);
-    if (notified) socket.emitToUser(assignedTo, 'task_assigned', { task });
+    if (notified && current) socket.emitToUser(assignedTo, 'task_assigned', { task: current });
   }
 
   if (statusChangedTo && task.assigneeId && task.assigneeId !== actorId) {
@@ -88,10 +98,12 @@ const taskChanged = (created: boolean) => async (event: OutboxEvent) => {
         message: `Task "${task.title}" status changed to ${statusChangedTo}`,
       },
     ]);
-    if (notified) socket.emitToUser(task.assigneeId, 'task_updated', { task });
+    if (notified && current) socket.emitToUser(task.assigneeId, 'task_updated', { task: current });
   }
 
-  await once(event, 'socket', () => socket.emitToProject(projectId, created ? 'task_created' : 'task_updated', { task }));
+  if (current) {
+    await once(event, 'socket', () => socket.emitToProject(projectId, created ? 'task_created' : 'task_updated', { task: current }));
+  }
 
   await postToSlack(event, projectId, created ? 'TASK_CREATED' : 'TASK_UPDATED', {
     title: created ? 'New Task Created' : 'Task Updated',
@@ -101,7 +113,7 @@ const taskChanged = (created: boolean) => async (event: OutboxEvent) => {
   });
 
   // On create, only a task with a due date syncs (as before).
-  if (!created || task.dueDate) await syncCalendar(event, projectId, actorId, task.id);
+  if (current && (!created || task.dueDate)) await syncCalendar(event, projectId, actorId, task.id);
 };
 
 export const handlers: Record<string, (event: OutboxEvent) => Promise<void>> = {

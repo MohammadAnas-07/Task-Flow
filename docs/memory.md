@@ -12,7 +12,8 @@ Update at the end of every chunk. Newest first.
 - Schedules (BullMQ job schedulers, all DB jobs at minute 7 of the hour, `HOURLY_DB_PATTERN` in `modules/queues`): `outbox-flag-check` every 60s reads only Redis (GETDEL `outbox:pending`, then queries the DB only if it was set); `outbox-recovery-sweep`, `deadline-check-hourly`, `export-cleanup-hourly` (now also fails PENDING/PROCESSING exports older than 30 min and notifies the owner) at :07; `outbox-prune-daily` at 03:07 deletes PUBLISHED rows older than 7 days. Idle: 1 Neon wake per hour.
 - The 10-minute `setInterval` deadline loop is gone. Reminders now run hourly (same 24h window, same 12h dedup by assignee + title). Without REDIS_URL no schedulers run, so local dev gets no deadline reminders.
 - Events need a worker: RUN_WORKER_INLINE=true (Render) or `node src/worker.js`. A standalone worker still has no `io` (see Chunk 7 gap), so its socket emits are dropped.
-- Tests: `events.db.test.js` (14; needs RUN_DB_TESTS=1, Redis block also RUN_REDIS_TESTS=1). Local full run with DB + Redis: 24 suites / 279 tests.
+- Tests: `events.db.test.js` (16; needs RUN_DB_TESTS=1, Redis block also RUN_REDIS_TESTS=1). Local full run with DB + Redis: 24 suites / 281 tests. Rerunning locally within 15 min fails auth/authz rate-limit tests (keys left in Redis): `redis-cli FLUSHALL` first.
+- Socket emits from events re-read the task (`TASK_INCLUDE`, Yjs state omitted), so a late delivery never resurrects a deleted task or overwrites newer state; a deleted task gets no emit. The create emit now lands after the HTTP response; `ProjectDetail` dedupes by id on both paths.
 
 ## Previous state (after Chunk 7)
 - Chunk 7 merged (PR #36, E1.2): Socket.io Redis adapter, socket limits, Yjs safe across instances, rate limits and OAuth nonces in Redis.
