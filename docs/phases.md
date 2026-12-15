@@ -61,6 +61,7 @@ Events: transactional outbox + dispatcher.
 - `EventOutbox` model; task/project writes + outbox row in one `$transaction`.
 - Dispatcher job publishes to the queue, idempotent; existing Slack/Calendar/notification side effects move behind it (behaviour unchanged).
 - Replace `setInterval` deadline loop with a BullMQ repeatable job.
+- Cleanup of stuck `PENDING`/`PROCESSING` exports (free Key Value may lose queue data on restart).
 - IDs: `E2.3`
 
 ## Chunk 9
