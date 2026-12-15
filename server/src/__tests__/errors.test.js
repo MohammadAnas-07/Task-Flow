@@ -6,7 +6,7 @@ jest.mock('../lib/prisma', () => ({
   project: { findUnique: jest.fn(), findFirst: jest.fn() },
   projectMember: { findUnique: jest.fn() },
   task: { findMany: jest.fn(), count: jest.fn() },
-  exportJob: { findUnique: jest.fn(), update: jest.fn() },
+  exportJob: { findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
 }));
 
 const mockGenerateContent = jest.fn();
@@ -16,7 +16,7 @@ jest.mock('@google/genai', () => ({
 
 const prisma = require('../lib/prisma');
 const { app } = require('../index');
-const { processExportJob } = require('../services/export.service');
+const { processExportJob, markExportFailed } = require('../services/export.service');
 
 const SECRET_DETAIL = 'connection to db-host-internal:5432 refused';
 const cookie = `token=${signToken({ id: 'u-err', tokenVersion: 0 })}`;
@@ -96,10 +96,10 @@ describe('generic error responses (B23)', () => {
 
   it('stores a generic message on a failed export job', async () => {
     prisma.exportJob.findUnique.mockRejectedValue(new Error(SECRET_DETAIL));
-    prisma.exportJob.update.mockResolvedValue({});
-    processExportJob('job-1');
-    await new Promise((r) => setTimeout(r, 50));
-    const failed = prisma.exportJob.update.mock.calls.map((c) => c[0].data).find((d) => d.status === 'FAILED');
-    expect(failed.error).toBe('Export failed');
+    prisma.exportJob.updateMany.mockResolvedValue({ count: 1 });
+    // The detail goes to the queue (logged by the worker); the row only ever gets the generic text.
+    await expect(processExportJob('job-1')).rejects.toThrow(SECRET_DETAIL);
+    await markExportFailed('job-1');
+    expect(prisma.exportJob.updateMany.mock.calls[0][0].data).toEqual({ status: 'FAILED', error: 'Export failed' });
   });
 });

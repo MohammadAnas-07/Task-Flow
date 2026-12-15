@@ -2,7 +2,19 @@
 
 Update at the end of every chunk. Newest first.
 
-## Current state (2026-12-14, after Chunk 5)
+## Current state (2026-12-15, after Chunk 6)
+- Branch `chunk-6-queues`: TypeScript setup, Redis + BullMQ, exports on a queue with DB storage. Draft PR to `main`, not merged.
+- TypeScript: new code goes in `server/src/modules/**/*.ts` (ESM, `src/modules/package.json` has `"type": "module"`). Node 24 runs `.ts` directly (type stripping), so there is no build step and the Start Command stays `node src/index.js`. Only erasable syntax (no `enum`, no parameter properties); `tsconfig.json` enforces it with `erasableSyntaxOnly`. `npm run typecheck` = `tsc --noEmit` (allowJs, checkJs off). Jest compiles `.ts` with `jest.ts-transform.js`. JS requires TS with the extension: `require('./modules/queues/index.ts')`. TS imports CommonJS JS as a default import (`import logger from '../lib/logger.js'`); named imports from CJS fail at runtime.
+- `@ts-check` + JSDoc on `lib/token.js`, `lib/oauthState.js`, `lib/crypto.js`, `middleware/auth|role|security.middleware.js`. `src/types/express.d.ts` types `req.user` and `req.projectRole`.
+- Node pinned to 24.x (`engines`) and CI uses Node 24. Render must run Node 24.
+- Queues: `modules/queues/index.ts` owns Redis connections (lazy; the app boots without `REDIS_URL` locally), `getQueue`, `enqueue` (throws `QueueUnavailableError` after 3s), `createWorker` (per-attempt timeout, default 60s), `pingRedis`, `closeQueues`. Defaults: 3 attempts, exponential backoff from 5s, keep 100 completed / 500 failed. Every connection, queue and worker has an `error` listener so a Redis blip cannot crash the API.
+- Workers: `modules/workers.ts` registers all processors. The API starts them when `RUN_WORKER_INLINE=true` (Render free); `node src/worker.js` runs them standalone. Shutdown closes workers/queues after `io.close()` and before `prisma.$disconnect()`.
+- `REDIS_URL` is required when `NODE_ENV=production`. `/api/health/ready` pings Redis (1s); `/api/health` has no dependencies.
+- Exports: `POST` creates the `ExportJob` row, then enqueues with BullMQ `jobId` = ExportJob id. Redis down: job marked FAILED, 503. Processor in `services/export.service.js` is idempotent (skips COMPLETED; the COMPLETED flip is a conditional `updateMany`, so only one run notifies). FAILED is set only after the last attempt. Over 5 MB throws `UnrecoverableError` (no retry).
+- Export output is stored in the `ExportFile` table (bytea, `expiresAt` = 24h, `ownerId`, `projectId`), not on disk. Hourly job scheduler `export-cleanup-hourly` deletes expired rows. Download: 404 unknown file name, 403 not a current project member (owner included; a creator who left loses access), 410 expired or cleaned up.
+- `docker-compose.yml` at repo root: Postgres 16 + Redis 7 (`noeviction`). Redis tests run with `RUN_REDIS_TESTS=1` (CI sets it with a Redis service container).
+
+## Previous state (after Chunk 5)
 - Branch `chunk-5-observability`: logging, Sentry, readiness probe, graceful shutdown. Draft PR to `main`, not merged. Chunk 4 is merged.
 - Logging: `server/src/lib/logger.js` (pino + pino-http). Use `logger.info/warn/error({ err }, 'msg')`; never `console` (ESLint `no-console: error`). Request ID is server-generated, echoed as `X-Request-Id`, and added to every line by an AsyncLocalStorage mixin. `LOG_LEVEL` env overrides; test env is silent. pino-pretty only when `NODE_ENV=development` (it is a devDependency).
 - `lib/scrub.js` (server) and `client/src/lib/scrub.js` (client copy, ESM) are the one scrubber for logs and Sentry. Change both together.
@@ -88,7 +100,7 @@ Update at the end of every chunk. Newest first.
 
 ## Gotchas
 - Tests get env from `server/jest.setup.js`; modules that validate env at load need it.
-- Export files are served only through `GET /api/exports/download/:fileName`; `server/public` is no longer served statically.
+- Export files are served only through `GET /api/exports/download/:fileName`, from the `ExportFile` table; nothing is written to disk.
 - Keep-alive pings `/api/health` on Render every 14 minutes; the health route does not check the DB.
 - Local npm on this machine uses allow-scripts; `npm ci` warns that install scripts were skipped. Run `npx prisma generate` in `server/` if the client is stale.
 - `server/.env.example` on `main` before Chunk 2 held a tool placeholder string, not variable names. Chunk 2 rewrote it.

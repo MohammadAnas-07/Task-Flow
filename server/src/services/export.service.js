@@ -1,6 +1,5 @@
-const fs = require('fs');
-const path = require('path');
 const crypto = require('crypto');
+const { UnrecoverableError } = require('bullmq');
 const { parse: parseCsv } = require('json2csv');
 const pdfmake = require('pdfmake');
 const prisma = require('../lib/prisma');
@@ -9,12 +8,10 @@ const { emitToUser } = require('../lib/socket');
 const { escapeCsvCell } = require('../lib/escape');
 const logger = require('../lib/logger');
 
-const EXPORTS_DIR = path.join(__dirname, '../../public/exports');
-
-// Ensure export directory exists
-if (!fs.existsSync(EXPORTS_DIR)) {
-  fs.mkdirSync(EXPORTS_DIR, { recursive: true });
-}
+// Output lives in Postgres (Render's disk is ephemeral), so keep it small and short-lived.
+const MAX_EXPORT_BYTES = 5 * 1024 * 1024;
+const EXPORT_TTL_MS = 24 * 60 * 60 * 1000;
+const CONTENT_TYPES = { CSV: 'text/csv; charset=utf-8', PDF: 'application/pdf' };
 
 // Minimal fonts definition for pdfmake
 const fonts = {
@@ -127,83 +124,97 @@ const generatePDFDocDefinition = (project, tasks) => {
 };
 
 /**
- * Process export job in background queue asynchronously
+ * BullMQ processor body for one export. Throws to let the queue retry; idempotent, so a retry
+ * or duplicate run after completion does nothing.
  */
-const processExportJob = (jobId) => {
-  setImmediate(async () => {
-    try {
-      const job = await prisma.exportJob.findUnique({
-        where: { id: jobId },
-        include: { project: true },
-      });
-
-      if (!job) return;
-
-      await prisma.exportJob.update({
-        where: { id: jobId },
-        data: { status: 'PROCESSING' },
-      });
-
-      const tasks = await prisma.task.findMany({
-        where: { projectId: job.projectId },
-        include: {
-          assignee: { select: { name: true, email: true } },
-          creator: { select: { name: true, email: true } },
-        },
-        orderBy: { createdAt: 'desc' },
-      });
-
-      const fileName = `export_${job.projectId}_${job.format.toLowerCase()}_${Date.now()}_${crypto.randomUUID()}.${job.format.toLowerCase()}`;
-      const filePath = path.join(EXPORTS_DIR, fileName);
-      const fileUrl = `/api/exports/download/${fileName}`;
-
-      if (job.format === 'CSV') {
-        const csvData = generateCSV(tasks);
-        fs.writeFileSync(filePath, csvData, 'utf8');
-      } else if (job.format === 'PDF') {
-        const docDef = generatePDFDocDefinition(job.project, tasks);
-        await pdfmake.createPdf(docDef).write(filePath);
-      }
-
-      // Update job status
-      const completedJob = await prisma.exportJob.update({
-        where: { id: jobId },
-        data: {
-          status: 'COMPLETED',
-          fileName,
-          fileUrl,
-        },
-      });
-
-      // Send DB notification & real-time Socket event
-      const notif = await notifyUser({
-        userId: job.userId,
-        type: 'EXPORT_READY',
-        title: 'Export Ready',
-        message: `Your ${job.format} export for project "${job.project.name}" is ready for download.`,
-      });
-
-      emitToUser(job.userId, 'export_ready', {
-        notification: notif,
-        exportJob: completedJob,
-      });
-
-      logger.info(`[ExportJob] Completed export ${jobId} -> ${fileName}`);
-    } catch (err) {
-      logger.error({ err }, `[ExportJob] Failed export ${jobId}`);
-      await prisma.exportJob.update({
-        where: { id: jobId },
-        data: {
-          status: 'FAILED',
-          error: 'Export failed', // detail stays in the server log above
-        },
-      });
-    }
+const processExportJob = async (jobId) => {
+  const job = await prisma.exportJob.findUnique({
+    where: { id: jobId },
+    include: { project: true },
   });
+
+  if (!job || job.status === 'COMPLETED') return;
+
+  await prisma.exportJob.update({
+    where: { id: jobId },
+    data: { status: 'PROCESSING' },
+  });
+
+  const tasks = await prisma.task.findMany({
+    where: { projectId: job.projectId },
+    include: {
+      assignee: { select: { name: true, email: true } },
+      creator: { select: { name: true, email: true } },
+    },
+    orderBy: { createdAt: 'desc' },
+  });
+
+  const content = job.format === 'PDF'
+    ? await pdfmake.createPdf(generatePDFDocDefinition(job.project, tasks)).getBuffer()
+    : Buffer.from(generateCSV(tasks), 'utf8');
+
+  if (content.length > MAX_EXPORT_BYTES) {
+    throw new UnrecoverableError(`Export is ${content.length} bytes, over the ${MAX_EXPORT_BYTES} byte cap`);
+  }
+
+  const ext = job.format.toLowerCase();
+  const fileName = `export_${job.projectId}_${ext}_${Date.now()}_${crypto.randomUUID()}.${ext}`;
+  const fileUrl = `/api/exports/download/${fileName}`;
+  const fileData = {
+    content,
+    size: content.length,
+    contentType: CONTENT_TYPES[job.format],
+    expiresAt: new Date(Date.now() + EXPORT_TTL_MS),
+    ownerId: job.userId,
+    projectId: job.projectId,
+  };
+
+  // Conditional update: only the run that flips the job to COMPLETED notifies the user.
+  const [, completed] = await prisma.$transaction([
+    prisma.exportFile.upsert({
+      where: { exportJobId: jobId },
+      create: { exportJobId: jobId, ...fileData },
+      update: fileData,
+    }),
+    prisma.exportJob.updateMany({
+      where: { id: jobId, status: { not: 'COMPLETED' } },
+      data: { status: 'COMPLETED', fileName, fileUrl, error: null },
+    }),
+  ]);
+  if (completed.count === 0) return;
+
+  const notif = await notifyUser({
+    userId: job.userId,
+    type: 'EXPORT_READY',
+    title: 'Export Ready',
+    message: `Your ${job.format} export for project "${job.project.name}" is ready for download.`,
+  });
+
+  emitToUser(job.userId, 'export_ready', {
+    notification: notif,
+    exportJob: { id: job.id, format: job.format, projectId: job.projectId, userId: job.userId, status: 'COMPLETED', fileName, fileUrl },
+  });
+
+  logger.info(`[ExportJob] Completed export ${jobId} -> ${fileName}`);
+};
+
+// Called once retries are exhausted; the detail stays in the worker's failure log.
+const markExportFailed = (jobId) =>
+  prisma.exportJob.updateMany({
+    where: { id: jobId, status: { not: 'COMPLETED' } },
+    data: { status: 'FAILED', error: 'Export failed' },
+  });
+
+const cleanupExpiredExports = async () => {
+  const { count } = await prisma.exportFile.deleteMany({ where: { expiresAt: { lt: new Date() } } });
+  if (count) logger.info(`[ExportJob] Deleted ${count} expired export files`);
+  return count;
 };
 
 module.exports = {
   processExportJob,
+  markExportFailed,
+  cleanupExpiredExports,
   generateCSV,
-  EXPORTS_DIR,
+  MAX_EXPORT_BYTES,
 };
