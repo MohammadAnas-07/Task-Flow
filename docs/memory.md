@@ -3,7 +3,8 @@
 Update at the end of every chunk. Newest first.
 
 ## Current state (2026-12-15, after Chunk 6)
-- Branch `chunk-6-queues`: TypeScript setup, Redis + BullMQ, exports on a queue with DB storage. Draft PR to `main`, not merged.
+- Chunk 6 merged (PR #33): TypeScript setup, Redis + BullMQ, exports on a queue with DB storage.
+- Chunk 6 deployed and smoke-tested 2026-12-15 (Node 24, Render Key Value, `RUN_WORKER_INLINE=true`, `ExportFile` table).
 - TypeScript: new code goes in `server/src/modules/**/*.ts` (ESM, `src/modules/package.json` has `"type": "module"`). Node 24 runs `.ts` directly (type stripping), so there is no build step and the Start Command stays `node src/index.js`. Only erasable syntax (no `enum`, no parameter properties); `tsconfig.json` enforces it with `erasableSyntaxOnly`. `npm run typecheck` = `tsc --noEmit` (allowJs, checkJs off). Jest compiles `.ts` with `jest.ts-transform.js`. JS requires TS with the extension: `require('./modules/queues/index.ts')`. TS imports CommonJS JS as a default import (`import logger from '../lib/logger.js'`); named imports from CJS fail at runtime.
 - `@ts-check` + JSDoc on `lib/token.js`, `lib/oauthState.js`, `lib/crypto.js`, `middleware/auth|role|security.middleware.js`. `src/types/express.d.ts` types `req.user` and `req.projectRole`.
 - Node pinned to 24.x (`engines`) and CI uses Node 24. Render must run Node 24.
