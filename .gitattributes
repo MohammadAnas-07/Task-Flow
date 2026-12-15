@@ -1,2 +1,4 @@
 .githooks/* text eol=lf
 *.sh text eol=lf
+# Prisma checksums migration files; keep LF on every OS so Windows and Linux record the same checksum.
+server/prisma/migrations/** text eol=lf
