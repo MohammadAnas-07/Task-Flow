@@ -16,7 +16,8 @@ export type NodeKind = 'trigger' | 'condition' | 'action' | 'end';
 export type WorkflowContext = Readonly<Record<string, unknown>>;
 export type NodeResult =
   | { status: 'succeeded'; output?: Record<string, unknown>; handle?: string }
-  | { status: 'failed'; error: string; retryable: boolean }
+  // needsReview: a person must look before this runs again (e.g. the workflow's creator lost access); never retried.
+  | { status: 'failed'; error: string; retryable: boolean; needsReview?: boolean }
   | { status: 'waiting'; resumeAt?: string };
 export type ValidationResult = { success: true; config: unknown } | { success: false; issues: z.core.$ZodIssue[] };
 export interface WorkflowNodeExecutor {

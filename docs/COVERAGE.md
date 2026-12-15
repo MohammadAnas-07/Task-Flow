@@ -90,7 +90,7 @@ The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
 ### Create
 - `server/src/config/env.js` (1). `server/src/modules/queues/`, `server/src/worker.js`, `docker-compose.yml` (6).
 - `server/src/modules/events/` + `EventOutbox` model (8).
-- `server/src/modules/{workflows,execution,triggers,actions}/` + workflow models (9–12). `execution/` engine core shipped in Chunk 11 Part A (migration `2_execution_engine`); executors for task/Slack actions and trigger wiring are Part B.
+- `server/src/modules/{workflows,execution,triggers,actions}/` + workflow models (9–12). `execution/` engine core shipped in Chunk 11 Part A (migration `2_execution_engine`); Part B added the task/Slack executors (`executors.ts`), trigger wiring with loop guard (`triggered.ts`, called from the TASK_CREATED/TASK_UPDATED outbox handlers) and the shared task write service (`services/task.service.js`). No migration in Part B. Chunk 11 has no checklist IDs.
 - `server/src/modules/{integrations,webhooks,approvals,ai}/` (16–22).
 - `client/src/pages/{Workflows,WorkflowBuilder,Executions,ExecutionDetail,Integrations,ApprovalInbox}.tsx` (14–20).
 - New modules are TypeScript with `allowJs` (owner decision); `tsconfig.json` is added in Chunk 6 (server) and Chunk 13 (client).

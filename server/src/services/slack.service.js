@@ -86,8 +86,45 @@ const postSlackEvent = async (integration, { title, message, task, details }) =>
   }
 };
 
+const SEND_TIMEOUT_MS = 10_000;
+
+/**
+ * Post one workflow message (already Slack-escaped mrkdwn). The token is decrypted here, per call, and never
+ * returned. Resolves { ok: true } or { ok: false, error, retryable } when Slack answered and did not post;
+ * throws a credential-free Error when no answer came back (the message may or may not have been posted).
+ */
+const sendSlackMessage = async (integration, text) => {
+  const send = () => {
+    if (integration.webhookUrl) return axios.post(integration.webhookUrl, { text }, { timeout: SEND_TIMEOUT_MS });
+    const accessToken = decryptToken(integration.encryptedAccessToken);
+    if (!accessToken || !integration.channelId) return null;
+    return axios.post(
+      'https://slack.com/api/chat.postMessage',
+      { channel: integration.channelId, text },
+      { headers: { Authorization: `Bearer ${accessToken}` }, timeout: SEND_TIMEOUT_MS }
+    );
+  };
+  let res;
+  try {
+    res = await send();
+  } catch (err) {
+    // Never pass the axios error on: err.config holds the webhook URL and the Authorization header.
+    if (!err.response) throw new Error(`Slack did not answer (${err.code || 'network error'})`);
+    const status = err.response.status;
+    // Only 429 is surely not posted; a 5xx might have been, so it is not resent.
+    return { ok: false, error: `Slack rejected the message (HTTP ${status})`, retryable: status === 429 };
+  }
+  if (!res) return { ok: false, error: 'The Slack integration has no webhook or channel', retryable: false };
+  if (res.data && res.data.ok === false) {
+    const code = String(res.data.error || 'unknown_error').replace(/[^a-z0-9_]/gi, '').slice(0, 60);
+    return { ok: false, error: `Slack rejected the message (${code})`, retryable: code === 'ratelimited' };
+  }
+  return { ok: true };
+};
+
 module.exports = {
   exchangeSlackCode,
   getSlackIntegrations,
   postSlackEvent,
+  sendSlackMessage,
 };

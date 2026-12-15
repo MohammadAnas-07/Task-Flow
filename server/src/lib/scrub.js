@@ -4,6 +4,8 @@ const PATTERNS = [
   [/\bBearer\s+[A-Za-z0-9\-._~+/]+=*/gi, 'Bearer [redacted]'],
   [/\beyJ[\w-]+\.[\w-]+\.[\w-]+/g, '[jwt]'],
   [/\bxox[abposr]-[A-Za-z0-9-]+/g, '[slack-token]'],
+  // The webhook URL path is itself the credential.
+  [/https?:\/\/hooks\.slack\.com\/[^\s"'<>]*/gi, '[slack-webhook]'],
   // Credentials inside connection strings: scheme://user:pass@host
   [/(\b[a-z][a-z0-9+.-]*:\/\/)[^:@/\s]+:[^@/\s]+@/gi, '$1[redacted]@'],
   [/([?&#](?:code|state|token|access_token|refresh_token|id_token|password|secret|api_key|key)=)[^&\s#]+/gi, '$1[redacted]'],

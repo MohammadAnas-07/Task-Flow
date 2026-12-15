@@ -8,7 +8,6 @@ import type { Prisma } from '@prisma/client';
 import prisma from '../../lib/prisma.js';
 import logger from '../../lib/logger.js';
 import { enqueue, getQueue, isQueueConfigured, redisConnection } from '../queues/index.ts';
-import { handlers } from './handlers.ts';
 
 export const DISPATCH_QUEUE = 'outbox-dispatch';
 export const PENDING_FLAG = 'outbox:pending';
@@ -53,6 +52,9 @@ const flagOnReconnect = (): void => {
 export const dispatchEvent = async (eventId: string): Promise<void> => {
   const event = await prisma.eventOutbox.findUnique({ where: { id: eventId } });
   if (!event || event.status !== 'PENDING') return;
+  // Loaded on first dispatch: writers (controllers, workflow executors) import this module for recordEvent
+  // and must not pull in every side-effect service, nor the engine the trigger wiring imports (a cycle).
+  const { handlers } = await import('./handlers.ts');
   const handle = handlers[event.type];
   if (!handle) throw new Error(`No handler for event type ${event.type}`);
   await handle(event);

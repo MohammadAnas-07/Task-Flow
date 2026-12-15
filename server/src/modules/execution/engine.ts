@@ -12,8 +12,8 @@ import { enqueue, isQueueConfigured } from '../queues/index.ts';
 import { TRIGGER_ID, validateDefinition, type WorkflowDefinition } from '../workflows/definition.ts';
 import { getNodeDefinition, type NodeResult } from '../workflows/nodes.ts';
 import { renderTemplate } from '../workflows/template.ts';
-import { SUMMARY_MAX_BYTES, createRun, recordStepRun, updateStepRun } from '../workflows/repository.ts';
-import { executors } from './executors.ts';
+import { SUMMARY_MAX_BYTES, createRun, recordStepRun, settleStepRun, updateStepRun } from '../workflows/repository.ts';
+import { StepNotRunningError, executors, type ExecutionRuntime } from './executors.ts';
 import { redact, redactText } from './redact.ts';
 import { cancelIfRequested, isTerminal, transition } from './runState.ts';
 
@@ -176,10 +176,11 @@ const buildContext = (run: LoadedRun, latest: Map<string, WorkflowStepRun>): Rec
 };
 
 // Action configs may hold {{templates}} in their top-level strings; conditions read the context directly.
-const renderConfig = (type: string, config: unknown, context: Record<string, unknown>): unknown => {
+// Substituted values are escaped for the executor's target format (Slack), the author's own text is not.
+const renderConfig = (type: string, config: unknown, context: Record<string, unknown>, escape?: 'slack'): unknown => {
   if (getNodeDefinition(type)?.kind !== 'action' || !config || typeof config !== 'object') return config;
   return Object.fromEntries(
-    Object.entries(config).map(([k, v]) => [k, typeof v === 'string' ? renderTemplate(v, context).text : v])
+    Object.entries(config).map(([k, v]) => [k, typeof v === 'string' ? renderTemplate(v, context, { escape }).text : v])
   );
 };
 
@@ -201,6 +202,13 @@ const withTimeout = async (work: Promise<NodeResult>, ms: number): Promise<Outco
 
 const backoffMs = (attempt: number) => EXECUTION_LIMITS.retryBaseMs * 2 ** (attempt - 1);
 
+// Called when settleStepRun lost the race: someone else finished the step. If that was a success (a
+// transactional executor committing after its timeout fired), move on; the job id dedupes the winner's own copy.
+const lostSettle = async (job: RunJob, stepRunId: string): Promise<void> => {
+  const step = await prisma.workflowStepRun.findUnique({ where: { id: stepRunId }, select: { status: true } });
+  if (step?.status === 'SUCCEEDED') await schedule(job, `${stepRunId}-next`);
+};
+
 const runNode = async (run: LoadedRun, def: WorkflowDefinition, nodeId: string, prev: WorkflowStepRun | undefined) => {
   const job = { projectId: run.projectId, runId: run.id };
   const node = def.nodes.find((n) => n.id === nodeId)!;
@@ -211,33 +219,49 @@ const runNode = async (run: LoadedRun, def: WorkflowDefinition, nodeId: string, 
   let attempt = 1;
   if (prev) {
     if (prev.status === 'RUNNING') {
-      // A worker stopped mid-step: the attempt has no recorded result.
+      // A worker stopped mid-step (or is still in it: a re-delivered job): the attempt has no recorded result.
       if (executor.sideEffect === 'external') {
-        await updateStepRun(run.projectId, prev.id, {
+        const settled = await settleStepRun(run.projectId, prev.id, {
           status: 'NEEDS_REVIEW',
           errorMessage: 'Interrupted during an external call; it may or may not have happened',
-          completedAt: new Date(),
         });
+        if (!settled) return lostSettle(job, prev.id);
         return failRun(job, `Step "${nodeId}" needs review: interrupted during an external call, not retried`, true);
       }
-      await updateStepRun(run.projectId, prev.id, { status: 'FAILED', errorMessage: 'Interrupted: the worker stopped mid-step', completedAt: new Date() });
+      // Conditional: a transactional executor still running then fails its own step write and rolls back.
+      const settled = await settleStepRun(run.projectId, prev.id, { status: 'FAILED', errorMessage: 'Interrupted: the worker stopped mid-step' });
+      if (!settled) return lostSettle(job, prev.id);
     }
     attempt = prev.attempt + 1;
     if (attempt > maxAttempts) return failRun(job, `Step "${nodeId}" failed after ${prev.attempt} attempts`, true);
   }
 
   const context = buildContext(run, latestByNode(run.steps));
-  const config = renderConfig(node.type, node.config ?? {}, context);
+  const config = renderConfig(node.type, node.config ?? {}, context, executor.escape);
   const recorded = await recordStepRun(run.projectId, run.id, { nodeId, attempt, status: 'RUNNING', startedAt: new Date(), inputSummary: redact(config) });
   if (!recorded?.created) return; // another delivery of this job already owns this attempt
   const step = recorded.stepRun;
 
-  const runtime = { projectId: run.projectId, workflowId: run.workflowId, runId: run.id, stepRunId: step.id, depth: run.depth };
+  const runtime: ExecutionRuntime = {
+    projectId: run.projectId,
+    workflowId: run.workflowId,
+    runId: run.id,
+    stepRunId: step.id,
+    depth: run.depth,
+    completeStep: async (tx, output) => {
+      if (!(await settleStepRun(run.projectId, step.id, { status: 'SUCCEEDED', outputSummary: redact(output) }, tx))) {
+        throw new StepNotRunningError();
+      }
+    },
+  };
   const result = await withTimeout(executor.execute(context, config, runtime), executor.timeoutMs ?? EXECUTION_LIMITS.stepTimeoutMs);
 
   if (result.status === 'succeeded') {
-    const output = result.handle === undefined ? result.output : { ...result.output, handle: result.handle };
-    await updateStepRun(run.projectId, step.id, { status: 'SUCCEEDED', outputSummary: redact(output), completedAt: new Date() });
+    // A transactional executor already settled the step inside its own transaction (runtime.completeStep).
+    if (executor.sideEffect !== 'transactional') {
+      const output = result.handle === undefined ? result.output : { ...result.output, handle: result.handle };
+      if (!(await settleStepRun(run.projectId, step.id, { status: 'SUCCEEDED', outputSummary: redact(output) }))) return;
+    }
     return schedule(job, `${step.id}-next`);
   }
   if (result.status === 'waiting') {
@@ -251,11 +275,13 @@ const runNode = async (run: LoadedRun, def: WorkflowDefinition, nodeId: string, 
   }
 
   const error = redactText(result.error);
-  if ('uncertain' in result && executor.sideEffect === 'external') {
-    await updateStepRun(run.projectId, step.id, { status: 'NEEDS_REVIEW', errorMessage: `${error}; outcome unknown`, completedAt: new Date() });
-    return failRun(job, `Step "${nodeId}" needs review: ${error}, outcome unknown, not retried`, true);
+  const review = ('uncertain' in result && executor.sideEffect === 'external') || ('needsReview' in result && result.needsReview);
+  if (review) {
+    const message = 'uncertain' in result ? `${error}; outcome unknown` : error;
+    if (!(await settleStepRun(run.projectId, step.id, { status: 'NEEDS_REVIEW', errorMessage: message }))) return lostSettle(job, step.id);
+    return failRun(job, `Step "${nodeId}" needs review: ${message}, not retried`, true);
   }
-  await updateStepRun(run.projectId, step.id, { status: 'FAILED', errorMessage: error, completedAt: new Date() });
+  if (!(await settleStepRun(run.projectId, step.id, { status: 'FAILED', errorMessage: error }))) return lostSettle(job, step.id);
   if (result.retryable && attempt < maxAttempts) return schedule(job, `${step.id}-retry`, backoffMs(attempt));
   return failRun(job, `Step "${nodeId}" failed after ${attempt} attempt${attempt === 1 ? '' : 's'}: ${error}`, true);
 };
