@@ -318,11 +318,16 @@ model WorkflowRun {
   projectId         String
   workflowId        String
   workflowVersionId String
-  status            String    @default("PENDING") // PENDING | RUNNING | WAITING | SUCCEEDED | FAILED | CANCELLED
+  status            String    @default("PENDING") // PENDING | QUEUED | RUNNING | WAITING | SUCCEEDED | FAILED | CANCELLED (modules/execution/runState.ts)
   idempotencyKey    String
   triggerPayload    Json? // capped summary, not the raw payload
+  context           Json? // redacted trigger context the steps template from; never rebuilt from the outbox (pruned after 7 days)
+  depth             Int       @default(0) // workflow chain depth: 0 = started by a person, n = started by run n-1's action (loop guard)
+  cancelRequested   Boolean   @default(false) // honoured between steps
+  resumeAt          DateTime? // WAITING runs: when the delayed job resumes them
   errorSummary      String?
   createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @default(now()) @updatedAt // last state change; the recovery sweep re-queues runs idle too long
   startedAt         DateTime?
   completedAt       DateTime?
   expiresAt         DateTime // retention: the daily cleanup deletes finished runs past this
@@ -338,6 +343,7 @@ model WorkflowRun {
   @@index([workflowId, createdAt])
   @@index([status, startedAt])
   @@index([expiresAt])
+  @@index([projectId, createdAt])
 }
 
 model WorkflowStepRun {
@@ -345,7 +351,7 @@ model WorkflowStepRun {
   runId         String
   nodeId        String
   attempt       Int       @default(1)
-  status        String    @default("PENDING") // PENDING | RUNNING | SUCCEEDED | FAILED | SKIPPED
+  status        String    @default("PENDING") // PENDING | RUNNING | WAITING | SUCCEEDED | FAILED | SKIPPED | NEEDS_REVIEW
   inputSummary  Json?
   outputSummary Json?
   errorMessage  String?
