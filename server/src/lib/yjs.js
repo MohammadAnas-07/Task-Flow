@@ -12,7 +12,7 @@ const { isCrossInstance } = require('../modules/realtime/index.ts');
 //   Binary crosses instances as base64: the Redis adapter JSON-encodes server-side emits.
 // - On first load an instance also asks the other instances for their live state (edits not saved yet).
 
-const ORIGIN = { CLIENT: 'client', REMOTE: 'remote', DB: 'db', SERVER: 'server' };
+const ORIGIN = { CLIENT: 'client', REMOTE: 'remote', DB: 'db' };
 const SAVE_DEBOUNCE_MS = 1500;
 const SAVE_ATTEMPTS = 5;
 
@@ -53,6 +53,7 @@ const loadDoc = async (taskId, seedAttempt = 0) => {
   const docState = { doc, text, timer: null, editors: new Set() };
 
   const task = await readStored(taskId);
+  let version = task?.descriptionVersion;
   if (task?.descriptionState) {
     Y.applyUpdate(doc, task.descriptionState, ORIGIN.DB);
   } else if (task?.description) {
@@ -64,6 +65,7 @@ const loadDoc = async (taskId, seedAttempt = 0) => {
       data: { descriptionState: Buffer.from(Y.encodeStateAsUpdate(doc)), descriptionVersion: { increment: 1 } },
     });
     if (count === 0 && seedAttempt < SAVE_ATTEMPTS) return loadDoc(taskId, seedAttempt + 1);
+    version += 1;
   }
 
   // Checked before merging peer edits: those are newer than `description` and must not be reverted.
@@ -72,27 +74,36 @@ const loadDoc = async (taskId, seedAttempt = 0) => {
 
   for (const state of await fetchPeerStates(taskId)) Y.applyUpdate(doc, fromWire(state), ORIGIN.DB);
 
+  // The description was changed outside the editor (REST update) since the last collab save: adopt it.
+  // Claimed like the seed: if two instances adopt at once, the loser reloads (two adopts would duplicate the text).
+  if (changedOutsideEditor) {
+    doc.transact(() => {
+      text.delete(0, text.length);
+      text.insert(0, description);
+    });
+    const { count } = await prisma.task.updateMany({
+      where: { id: taskId, descriptionVersion: version },
+      data: { description, descriptionState: Buffer.from(Y.encodeStateAsUpdate(doc)), descriptionVersion: { increment: 1 } },
+    });
+    if (count === 0 && seedAttempt < SAVE_ATTEMPTS) return loadDoc(taskId, seedAttempt + 1);
+  }
+
   doc.on('update', (update, origin) => {
     if (origin === ORIGIN.DB) {
       // Merged from the DB on save: local clients may not have it yet.
       if (io) io.local.to(room(taskId)).emit('task:collab_update', { taskId, update: toArray(update) });
       return;
     }
-    if (origin === ORIGIN.SERVER) {
-      if (io) io.to(room(taskId)).emit('task:collab_update', { taskId, update: toArray(update) });
-      if (io && isCrossInstance()) io.serverSideEmit('yjs:update', taskId, toWire(update));
-    }
     scheduleDebouncedSave(taskId);
   });
 
   docs.set(taskId, docState);
 
-  // The description was changed outside the editor (REST update) since the last collab save: adopt it.
-  if (changedOutsideEditor) {
-    doc.transact(() => {
-      text.delete(0, text.length);
-      text.insert(0, description);
-    }, ORIGIN.SERVER);
+  // Instances that already hold this doc (and their clients) get the adopted text.
+  if (changedOutsideEditor && io) {
+    const state = Y.encodeStateAsUpdate(doc);
+    io.local.to(room(taskId)).emit('task:collab_update', { taskId, update: toArray(state) });
+    if (isCrossInstance()) io.serverSideEmit('yjs:update', taskId, toWire(state));
   }
   return docState;
 };

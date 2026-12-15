@@ -250,6 +250,20 @@ describe('Yjs persistence across instances', () => {
     mockRows.get('t-rest').description = 'edited in the form';
     expect((await b.yjs.getOrCreateDoc('t-rest')).text.toString()).toBe('edited in the form');
   });
+
+  test('two instances adopting the same API change at once do not duplicate the text', async () => {
+    addTask('t-adopt', 'old');
+    await a.yjs.getOrCreateDoc('t-adopt');
+    await a.yjs.flushAll();
+    mockRows.get('t-adopt').description = 'new';
+
+    const [docA, docB] = await Promise.all([a.yjs.getOrCreateDoc('t-adopt'), b.yjs.getOrCreateDoc('t-adopt')]);
+    await a.yjs.flushImmediate('t-adopt');
+    await b.yjs.flushImmediate('t-adopt');
+    expect(storedText('t-adopt')).toBe('new');
+    expect(docA.text.toString()).toBe('new');
+    expect(docB.text.toString()).toBe('new');
+  });
 });
 
 describeRedis('two instances on one Redis', () => {

@@ -33,8 +33,9 @@ export const isQueueConfigured = (): boolean => Boolean(process.env.REDIS_URL);
 const connect = (role: 'shared' | 'worker' | 'subscriber'): Redis => {
   const url = process.env.REDIS_URL;
   if (!url) throw new QueueUnavailableError('REDIS_URL is not set');
-  // BullMQ needs maxRetriesPerRequest: null on worker (blocking) connections.
-  const conn = new Redis(url, { maxRetriesPerRequest: role === 'worker' ? null : 1, connectTimeout: 5_000 });
+  // BullMQ needs maxRetriesPerRequest: null on worker (blocking) connections. The adapter subscriber needs it too:
+  // a SUBSCRIBE that fails while Redis is down is never retried, so it must wait for the connection instead.
+  const conn = new Redis(url, { maxRetriesPerRequest: role === 'shared' ? 1 : null, connectTimeout: 5_000 });
   // Without a listener an 'error' event throws and would take the API down on a Redis blip.
   conn.on('error', (err) => logger.warn({ err, role }, 'Redis connection error'));
   connections.push(conn);
