@@ -12,10 +12,10 @@ import { enqueue, isQueueConfigured } from '../queues/index.ts';
 import { TRIGGER_ID, validateDefinition, type WorkflowDefinition } from '../workflows/definition.ts';
 import { getNodeDefinition, type NodeResult } from '../workflows/nodes.ts';
 import { renderTemplate } from '../workflows/template.ts';
-import { createRun, recordStepRun, updateStepRun } from '../workflows/repository.ts';
+import { SUMMARY_MAX_BYTES, createRun, recordStepRun, updateStepRun } from '../workflows/repository.ts';
 import { executors } from './executors.ts';
 import { redact, redactText } from './redact.ts';
-import { isTerminal, transition } from './runState.ts';
+import { cancelIfRequested, isTerminal, transition } from './runState.ts';
 
 export const EXECUTION_QUEUE = 'workflow-execution';
 
@@ -53,7 +53,7 @@ const schedule = async (job: RunJob, jobId: string, delayMs = 0): Promise<void> 
 
 // QUEUED first, then enqueue: if Redis is down the run waits as QUEUED and the recovery sweep queues it.
 const queueRun = async (projectId: string, runId: string, jobId: string): Promise<void> => {
-  await transition(projectId, runId, 'QUEUED');
+  if (!(await transition(projectId, runId, 'QUEUED'))) return;
   try {
     await schedule({ projectId, runId }, jobId);
   } catch (err) {
@@ -79,7 +79,9 @@ export type StartRunInput = {
   projectId: string;
   workflowVersionId: string;
   idempotencyKey: string; // eventId + workflowId: a duplicate event finds the existing run
-  context: Record<string, unknown>; // whitelisted trigger context (workflows/triggers.ts)
+  // Whitelisted trigger context (workflows/triggers.ts: no emails or tokens), stored as is so templates see
+  // real values. Never stored as a truncated preview: over the cap the run is rejected instead.
+  context: Record<string, unknown>;
   triggerPayload?: unknown;
   depth?: number;
 };
@@ -87,9 +89,19 @@ export type StartRunInput = {
 // Creates the run (idempotent) and queues it, or rejects it over a limit. Null when the version is not in the project.
 export const startRun = async (input: StartRunInput) => {
   const { projectId, workflowVersionId, idempotencyKey, context, triggerPayload, depth } = input;
-  const result = await createRun(projectId, { workflowVersionId, idempotencyKey, context, depth, triggerPayload: redact(triggerPayload) });
+  const contextBytes = Buffer.byteLength(JSON.stringify(context));
+  const fits = contextBytes <= SUMMARY_MAX_BYTES;
+  const result = await createRun(projectId, {
+    workflowVersionId,
+    idempotencyKey,
+    context: fits ? context : undefined,
+    depth,
+    triggerPayload: redact(triggerPayload),
+  });
   if (!result?.created) return result && { ...result, rejected: null };
-  const rejected = await admissionProblem(projectId, result.run.id);
+  const rejected = fits
+    ? await admissionProblem(projectId, result.run.id)
+    : `Rejected: the trigger data is ${contextBytes} bytes, over the ${SUMMARY_MAX_BYTES} byte limit`;
   if (rejected) await transition(projectId, result.run.id, 'FAILED', { errorSummary: rejected });
   else await queueRun(projectId, result.run.id, `${result.run.id}-start`);
   return { ...result, rejected };
@@ -171,15 +183,17 @@ const renderConfig = (type: string, config: unknown, context: Record<string, unk
   );
 };
 
-type Outcome = NodeResult | { status: 'failed'; error: string; retryable: boolean; timedOut: true };
+// uncertain: the executor threw or timed out instead of returning, so an external call may have gone through.
+type Outcome = NodeResult | { status: 'failed'; error: string; retryable: boolean; uncertain: true };
 
 const withTimeout = async (work: Promise<NodeResult>, ms: number): Promise<Outcome> => {
   let timer: NodeJS.Timeout | undefined;
   const timeout = new Promise<Outcome>((resolve) => {
-    timer = setTimeout(() => resolve({ status: 'failed', error: `Timed out after ${ms} ms`, retryable: true, timedOut: true }), ms);
+    timer = setTimeout(() => resolve({ status: 'failed', error: `Timed out after ${ms} ms`, retryable: true, uncertain: true }), ms);
   });
   try {
-    return await Promise.race([work.catch((err: Error) => ({ status: 'failed' as const, error: String(err?.message ?? err), retryable: true })), timeout]);
+    const thrown = work.catch((err: Error) => ({ status: 'failed' as const, error: String(err?.message ?? err), retryable: true, uncertain: true as const }));
+    return await Promise.race([thrown, timeout]);
   } finally {
     clearTimeout(timer);
   }
@@ -229,12 +243,15 @@ const runNode = async (run: LoadedRun, def: WorkflowDefinition, nodeId: string, 
   if (result.status === 'waiting') {
     const resumeAt = new Date(result.resumeAt ?? Date.now());
     await updateStepRun(run.projectId, step.id, { status: 'WAITING' });
-    if (!(await transition(run.projectId, run.id, 'WAITING', { resumeAt }))) return; // cancelled meanwhile
+    if (!(await transition(run.projectId, run.id, 'WAITING', { resumeAt }))) {
+      await cancelIfRequested(run.projectId, run.id); // a cancel arrived while this step ran
+      return;
+    }
     return schedule(job, `${step.id}-resume`, resumeAt.getTime() - Date.now());
   }
 
   const error = redactText(result.error);
-  if ('timedOut' in result && executor.sideEffect === 'external') {
+  if ('uncertain' in result && executor.sideEffect === 'external') {
     await updateStepRun(run.projectId, step.id, { status: 'NEEDS_REVIEW', errorMessage: `${error}; outcome unknown`, completedAt: new Date() });
     return failRun(job, `Step "${nodeId}" needs review: ${error}, outcome unknown, not retried`, true);
   }
@@ -252,7 +269,7 @@ export const processRun = async ({ projectId, runId }: RunJob): Promise<void> =>
   if (!run || isTerminal(run.status) || run.status === 'PENDING') return;
   const job = { projectId, runId };
   if (run.cancelRequested) {
-    await transition(projectId, runId, 'CANCELLED');
+    await cancelIfRequested(projectId, runId);
     return;
   }
   if (Date.now() - run.createdAt.getTime() > EXECUTION_LIMITS.maxRunDurationMs) {
@@ -269,7 +286,10 @@ export const processRun = async ({ projectId, runId }: RunJob): Promise<void> =>
     }
   }
   const startedAt = run.status === 'QUEUED' ? new Date() : undefined;
-  if (!(await transition(projectId, runId, 'RUNNING', { startedAt }))) return;
+  if (!(await transition(projectId, runId, 'RUNNING', { startedAt }))) {
+    await cancelIfRequested(projectId, runId); // lost to a cancel; otherwise another worker owns it or it finished
+    return;
+  }
 
   // Re-validate the pinned version as a whole, never a single node's config.
   const parsed = validateDefinition(run.version.definition);

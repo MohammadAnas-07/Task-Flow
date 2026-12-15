@@ -211,6 +211,50 @@ describeDbRedis('execution engine', () => {
     expect(end).not.toHaveBeenCalled();
   });
 
+  it('marks a throwing external side effect NEEDS_REVIEW instead of retrying it', async () => {
+    jest.replaceProperty(executors.end, 'sideEffect', 'external');
+    const end = jest.spyOn(executors.end, 'execute').mockRejectedValue(new Error('socket hang up'));
+    const { version } = await publish(BRANCH);
+    const { run } = await start(version);
+    const failed = await waitForRun(run.id, ['FAILED', 'SUCCEEDED']);
+    expect(failed.status).toBe('FAILED');
+    expect(failed.errorSummary).toMatch(/needs review/i);
+    expect(steps(failed)).toEqual(['check#1:SUCCEEDED', 'done#1:NEEDS_REVIEW']);
+    expect(end).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancels a run whose cancel arrives while a delay step is parking it', async () => {
+    const real = executors['flow.delay'].execute;
+    let release;
+    const gate = new Promise((r) => (release = r));
+    jest.spyOn(executors['flow.delay'], 'execute').mockImplementation(async (...args) => {
+      await gate;
+      return real(...args);
+    });
+    const { version } = await publish(DELAY);
+    const { run } = await start(version);
+    await waitForRun(run.id, ['RUNNING']);
+    expect(await engine.requestCancel(projectA.id, run.id)).toBe(true);
+    release();
+    const cancelled = await waitForRun(run.id, ['CANCELLED', 'WAITING', 'SUCCEEDED']);
+    expect(cancelled.status).toBe('CANCELLED');
+    expect(cancelled.resumeAt).toBeNull();
+  });
+
+  it('rejects a run whose trigger data is over the size cap instead of storing a preview', async () => {
+    const { version } = await publish(BRANCH);
+    const result = await engine.startRun({
+      projectId: projectA.id,
+      workflowVersionId: version.id,
+      idempotencyKey: crypto.randomUUID(),
+      context: { task: { priority: 'HIGH', description: 'x'.repeat(9000) } },
+    });
+    expect(result.rejected).toMatch(/over the 8192 byte limit/);
+    const run = await getRun(result.run.id);
+    expect(run.status).toBe('FAILED');
+    expect(run.context).toBeNull();
+  });
+
   it('cancels between steps: the running step finishes, the rest never run', async () => {
     const real = executors.condition.execute;
     let release;

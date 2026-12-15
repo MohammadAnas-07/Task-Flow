@@ -33,7 +33,8 @@ export const transition = async (
   const from = (Object.keys(TRANSITIONS) as RunStatus[]).filter((s) => canTransition(s, to) && (!onlyFrom || onlyFrom.includes(s)));
   const finished = isTerminal(to);
   const { count } = await prisma.workflowRun.updateMany({
-    where: { id: runId, projectId, status: { in: from } },
+    // A run flagged for cancel never advances (QUEUED/RUNNING/WAITING); it can only finish.
+    where: { id: runId, projectId, status: { in: from }, ...(!finished && { cancelRequested: false }) },
     data: {
       status: to,
       startedAt: extra.startedAt,
@@ -41,6 +42,15 @@ export const transition = async (
       errorSummary: extra.errorSummary === undefined ? undefined : redactText(extra.errorSummary, ERROR_MAX_CHARS),
       ...(finished && { completedAt: new Date() }),
     },
+  });
+  return count === 1;
+};
+
+// Finishes a run whose cancel was requested. Called when an advancing transition lost to the flag.
+export const cancelIfRequested = async (projectId: string, runId: string): Promise<boolean> => {
+  const { count } = await prisma.workflowRun.updateMany({
+    where: { id: runId, projectId, cancelRequested: true, status: { in: ['PENDING', 'QUEUED', 'RUNNING', 'WAITING'] } },
+    data: { status: 'CANCELLED', resumeAt: null, completedAt: new Date() },
   });
   return count === 1;
 };
