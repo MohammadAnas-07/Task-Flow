@@ -1,10 +1,12 @@
+// @ts-check
 const prisma = require('../lib/prisma');
 const logger = require('../lib/logger');
 
+/** @param {...string} roles @returns {import('express').RequestHandler} */
 const requireRole = (...roles) => {
   return async (req, res, next) => {
     try {
-      const userId = req.user.userId;
+      const userId = req.user?.userId;
       const projectId = req.params.projectId || req.params.id;
 
       if (!projectId) {

@@ -1,8 +1,8 @@
-const path = require('path');
-const fs = require('fs');
 const prisma = require('../lib/prisma');
-const { processExportJob, EXPORTS_DIR } = require('../services/export.service');
 const logger = require('../lib/logger');
+const { isProjectMember } = require('../lib/access');
+const { enqueueExport } = require('../modules/exports/index.ts');
+const { QueueUnavailableError } = require('../modules/queues/index.ts');
 
 const createExport = async (req, res) => {
   try {
@@ -24,8 +24,13 @@ const createExport = async (req, res) => {
       },
     });
 
-    // Run non-blocking export generation in background worker thread
-    processExportJob(job.id);
+    try {
+      await enqueueExport(job.id);
+    } catch (err) {
+      if (!(err instanceof QueueUnavailableError)) throw err;
+      await prisma.exportJob.update({ where: { id: job.id }, data: { status: 'FAILED', error: 'Export queue unavailable' } });
+      return res.status(503).json({ error: 'Exports are temporarily unavailable. Please try again later.' });
+    }
 
     res.status(202).json({
       message: 'Export job initiated. You will receive a notification when ready.',
@@ -37,6 +42,7 @@ const createExport = async (req, res) => {
   }
 };
 
+// Only current project members (owner included) can download, the creator too: leaving a project revokes access.
 const downloadExport = async (req, res) => {
   try {
     const { fileName } = req.params;
@@ -45,26 +51,25 @@ const downloadExport = async (req, res) => {
     const job = await prisma.exportJob.findFirst({ where: { fileName } });
 
     if (!job) {
-      return res.status(404).json({ error: 'Export file not found or expired' });
+      return res.status(404).json({ error: 'Export file not found' });
     }
 
-    if (job.userId !== userId) {
-      const membership = await prisma.projectMember.findFirst({
-        where: { userId, projectId: job.projectId },
-      });
-
-      if (!membership) {
-        return res.status(403).json({ error: 'You do not have access to this export' });
-      }
+    if (!(await isProjectMember(userId, job.projectId))) {
+      return res.status(403).json({ error: 'You do not have access to this export' });
     }
 
-    const filePath = path.join(EXPORTS_DIR, job.fileName);
+    const file = await prisma.exportFile.findUnique({
+      where: { exportJobId: job.id },
+      select: { content: true, contentType: true, expiresAt: true },
+    });
 
-    if (!fs.existsSync(filePath)) {
-      return res.status(404).json({ error: 'Export file not found or expired' });
+    if (!file || file.expiresAt <= new Date()) {
+      return res.status(410).json({ error: 'Export has expired. Please create a new one.' });
     }
 
-    res.download(filePath, job.fileName);
+    res.attachment(job.fileName);
+    res.type(file.contentType);
+    res.send(Buffer.from(file.content));
   } catch (err) {
     logger.error({ err }, 'Download export error');
     res.status(500).json({ error: 'Internal server error' });

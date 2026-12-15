@@ -1,3 +1,4 @@
+// @ts-check
 const crypto = require('crypto');
 const logger = require('./logger');
 
@@ -12,6 +13,7 @@ const getSecretKey = () => {
 /**
  * Encrypt a plaintext string using AES-256-GCM
  */
+/** @param {string | null | undefined} text */
 const encryptToken = (text) => {
   if (!text) return null;
   const iv = crypto.randomBytes(12);
@@ -28,6 +30,7 @@ const encryptToken = (text) => {
 /**
  * Decrypt an encrypted token string using AES-256-GCM
  */
+/** @param {string | null | undefined} encryptedData */
 const decryptToken = (encryptedData) => {
   if (!encryptedData) return null;
   try {

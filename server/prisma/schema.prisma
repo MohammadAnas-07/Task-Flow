@@ -159,6 +159,25 @@ model ExportJob {
 
   userId String
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  file ExportFile?
+}
+
+// Generated export output. Kept in Postgres because Render's disk is ephemeral; deleted after expiresAt.
+model ExportFile {
+  id          String   @id @default(cuid())
+  content     Bytes
+  size        Int
+  contentType String
+  expiresAt   DateTime
+  createdAt   DateTime @default(now())
+  ownerId     String
+  projectId   String
+
+  exportJobId String    @unique
+  exportJob   ExportJob @relation(fields: [exportJobId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
 }
 
 model Comment {

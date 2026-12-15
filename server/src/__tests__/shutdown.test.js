@@ -7,6 +7,7 @@ const makeDeps = (overrides = {}) => {
     io: { close: jest.fn((cb) => { calls.push('io.close'); cb(); }) },
     prisma: { $disconnect: jest.fn(async () => calls.push('prisma.$disconnect')) },
     flushAll: jest.fn(async () => { calls.push('flushAll'); return 2; }),
+    closeQueues: jest.fn(async () => calls.push('closeQueues')),
     flushReports: jest.fn(async () => calls.push('flushReports')),
     logger: { info: jest.fn(), error: jest.fn() },
     exit: jest.fn((code) => calls.push(`exit:${code}`)),
@@ -19,16 +20,16 @@ const makeDeps = (overrides = {}) => {
 describe('graceful shutdown', () => {
   afterEach(() => jest.useRealTimers());
 
-  it('stops HTTP, flushes Yjs, closes sockets, disconnects Prisma, then exits 0 in that order', async () => {
+  it('stops HTTP, flushes Yjs, closes sockets, closes queues, disconnects Prisma, then exits 0 in that order', async () => {
     const { deps, calls } = makeDeps();
     await createShutdown(deps)('SIGTERM');
-    expect(calls).toEqual(['server.close', 'flushAll', 'io.close', 'prisma.$disconnect', 'flushReports', 'exit:0']);
+    expect(calls).toEqual(['server.close', 'flushAll', 'io.close', 'closeQueues', 'prisma.$disconnect', 'flushReports', 'exit:0']);
   });
 
   it('does not wait for server.close (open websockets keep it pending) before flushing', async () => {
     const { deps, calls } = makeDeps({ server: { close: jest.fn() } }); // callback never fires
     await createShutdown(deps)('SIGTERM');
-    expect(calls).toEqual(['flushAll', 'io.close', 'prisma.$disconnect', 'flushReports', 'exit:0']);
+    expect(calls).toEqual(['flushAll', 'io.close', 'closeQueues', 'prisma.$disconnect', 'flushReports', 'exit:0']);
   });
 
   it('runs once even if a second signal arrives mid-shutdown', async () => {

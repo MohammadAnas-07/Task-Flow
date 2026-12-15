@@ -2,8 +2,6 @@ const request = require('supertest');
 const express = require('express');
 const cookieParser = require('cookie-parser');
 const { signToken } = require('../lib/token');
-const fs = require('fs');
-const path = require('path');
 
 jest.mock('../lib/prisma', () => ({
   user: { findUnique: jest.fn().mockResolvedValue({ tokenVersion: 0 }) },
@@ -15,6 +13,7 @@ jest.mock('../lib/prisma', () => ({
   savedView: { findMany: jest.fn(), create: jest.fn() },
   comment: { findMany: jest.fn() },
 }));
+jest.mock('../modules/exports/index.ts', () => ({ enqueueExport: jest.fn().mockResolvedValue({}) }));
 jest.mock('../services/slack.service', () => ({
   exchangeSlackCode: jest.fn(),
   sendSlackEventNotification: jest.fn(),
@@ -37,7 +36,6 @@ jest.mock('../services/export.service', () => ({
 const prisma = require('../lib/prisma');
 const { exchangeSlackCode } = require('../services/slack.service');
 const { exchangeGoogleCalendarCode } = require('../services/googleCalendar.service');
-const { EXPORTS_DIR } = require('../services/export.service');
 
 // Project p1: "owner" owns it, "member" is a member, "outsider" has no relation.
 let members;
@@ -187,15 +185,8 @@ describe('integration OAuth', () => {
 
 describe('export files', () => {
   test('are not reachable through unauthenticated static serving', async () => {
-    const fileName = 'export_static-check.csv';
-    const filePath = path.join(EXPORTS_DIR, fileName);
-    fs.writeFileSync(filePath, 'id\n1');
-    try {
-      const { app: realApp } = require('../index');
-      const res = await request(realApp).get(`/public/exports/${fileName}`);
-      expect(res.status).toBe(404);
-    } finally {
-      fs.unlinkSync(filePath);
-    }
+    const { app: realApp } = require('../index');
+    const res = await request(realApp).get('/public/exports/export_static-check.csv');
+    expect(res.status).toBe(404);
   });
 });

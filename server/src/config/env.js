@@ -15,6 +15,11 @@ const validateEnv = (env = process.env) => {
     problems.push('CLIENT_URL is required in production');
   }
 
+  // Exports (and later automations) run on BullMQ; without Redis they would only fail at request time.
+  if (env.NODE_ENV === 'production' && !env.REDIS_URL) {
+    problems.push('REDIS_URL is required in production');
+  }
+
   if (problems.length) {
     throw new Error(`Invalid environment configuration:\n- ${problems.join('\n- ')}`);
   }
