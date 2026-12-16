@@ -14,7 +14,8 @@ import {
   Menu,
   X,
   Sparkles,
-  TrendingUp
+  TrendingUp,
+  Workflow
 } from 'lucide-react';
 
 const navItems = [
@@ -22,6 +23,7 @@ const navItems = [
   { to: '/my-tasks', label: 'My Tasks', icon: CheckSquare },
   { to: '/projects', label: 'Projects', icon: FolderKanban },
   { to: '/projects/new', label: 'New Project', icon: PlusCircle },
+  { to: '/workflows', label: 'Workflows', icon: Workflow },
   { to: '/ai-meeting-assistant', label: 'AI Meeting Assistant', icon: Sparkles },
   { to: '/analytics', label: 'Analytics', icon: TrendingUp },
 ];

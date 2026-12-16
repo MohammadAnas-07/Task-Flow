@@ -12,13 +12,14 @@ import authMiddleware from '../../middleware/auth.middleware.js';
 import roles from '../../middleware/role.middleware.js';
 import security from '../../middleware/security.middleware.js';
 import { TX_OPTIONS } from '../events/outbox.ts';
-import { validateDefinition, type WorkflowDefinition } from '../workflows/definition.ts';
+import { validateDefinition, validateDraft, type WorkflowDefinition } from '../workflows/definition.ts';
+import { getCatalog } from '../workflows/catalog.ts';
 import { buildTriggerContext } from '../workflows/triggers.ts';
 import {
   PAGE_LIMITS, RUN_STATUSES, WORKFLOW_STATUSES, decodeCursor, listRunsPage, listWorkflowsPage, publishVersion, updateWorkflow,
 } from '../workflows/repository.ts';
 import { EXECUTION_LIMITS, requestCancel, simulateRun, startRun } from '../execution/engine.ts';
-import { connectedSlackWhere } from '../execution/executors.ts';
+import { connectedSlackInProject, connectedSlackWhere } from '../execution/executors.ts';
 import { changedFieldMatches } from '../execution/triggered.ts';
 
 export const WORKFLOW_API_LIMITS = {
@@ -72,7 +73,17 @@ const ids = (req: Request) => params.parse(req.params) as { projectId: string; w
 const notFound = (res: Response, what: 'Workflow' | 'Run') => res.status(404).json({ error: `${what} not found` });
 
 // Draft and publish both go through validateDefinition; the run-duration option adds the delay warning.
-const validate = (definition: unknown) => validateDefinition(definition, { maxRunDurationMs: EXECUTION_LIMITS.maxRunDurationMs });
+const runLimits = { maxRunDurationMs: EXECUTION_LIMITS.maxRunDurationMs };
+const validate = (definition: unknown) => validateDefinition(definition, runLimits);
+
+// Create and draft save store unfinished work: only safety checks refuse it; the rest returns as `validation`.
+const checkDraft = (definition: unknown, res: Response): { warnings: unknown[]; validation: unknown[] } | null => {
+  if (definition === undefined) return { warnings: [], validation: [] };
+  const result = validateDraft(definition, runLimits);
+  if (result.ok) return { warnings: result.warnings, validation: result.validation };
+  res.status(400).json({ error: 'Invalid workflow definition', errors: result.errors });
+  return null;
+};
 
 // --- Serializers ----------------------------------------------------------------------------------
 
@@ -178,6 +189,29 @@ const read = [authMiddleware, roles.requireRole('ADMIN', 'MEMBER')];
 // Owner maps to ADMIN in requireRole. The limiter runs after auth so it can key by user.
 const write = [authMiddleware, roles.requireRole('ADMIN'), limits.workflowWrite];
 
+// Builder lookups: any member reads; a non-member and an unknown project get the same 404 (no existence oracle).
+const memberOrNotFound = (req: Request, res: Response, next: NextFunction) => {
+  const parsed = params.safeParse(req.params);
+  const allowed = parsed.success ? access.isProjectMember((req as AuthedRequest).user.userId, parsed.data.projectId) : Promise.resolve(false);
+  allowed.then((ok: boolean) => (ok ? next() : res.status(404).json({ error: 'Project not found' })), next);
+};
+const builderRead = [authMiddleware, memberOrNotFound];
+
+router.get('/workflow-catalog', ...builderRead, (_req, res) => {
+  res.json(getCatalog());
+});
+
+// Connected Slack integrations for the Slack node picker: id and display name only, never credentials.
+router.get('/workflow-integrations', ...builderRead, handle(async (req, res) => {
+  const { projectId } = ids(req);
+  const rows = await prisma.integration.findMany({
+    where: connectedSlackInProject(projectId),
+    select: { id: true, name: true, channelName: true },
+    orderBy: { createdAt: 'asc' },
+  });
+  res.json({ items: rows.map((r) => ({ id: r.id, provider: 'SLACK', displayName: r.channelName ? `#${r.channelName}` : r.name ?? 'Slack' })) });
+}));
+
 router.get('/workflows', ...read, handle(async (req, res) => {
   const { projectId } = ids(req);
   const q = parse(workflowListQuery, req.query, res);
@@ -192,12 +226,8 @@ router.post('/workflows', ...write, handle(async (req, res) => {
   const { projectId } = ids(req);
   const body = parse(createBody, req.body, res);
   if (!body) return;
-  let warnings: unknown[] = [];
-  if (body.definition !== undefined) {
-    const result = validate(body.definition);
-    if (!result.ok) return res.status(400).json({ error: 'Invalid workflow definition', errors: result.errors });
-    warnings = result.warnings;
-  }
+  const checked = checkDraft(body.definition, res);
+  if (!checked) return;
   const created = await serializable(async (tx) => {
     const count = await tx.workflow.count({ where: { projectId, status: { not: 'ARCHIVED' } } });
     if (count >= WORKFLOW_API_LIMITS.maxWorkflowsPerProject) return null;
@@ -206,14 +236,17 @@ router.post('/workflows', ...write, handle(async (req, res) => {
     });
   });
   if (!created) return res.status(409).json({ error: `A project can have at most ${WORKFLOW_API_LIMITS.maxWorkflowsPerProject} workflows` });
-  res.status(201).json({ workflow: workflowOut(created, true), warnings });
+  res.status(201).json({ workflow: workflowOut(created, true), ...checked });
 }));
 
 router.get('/workflows/:workflowId', ...read, handle(async (req, res) => {
   const { projectId, workflowId } = ids(req);
   const w = await getWorkflow(projectId, workflowId);
   if (!w) return notFound(res, 'Workflow');
-  res.json({ workflow: workflowOut(w, true) });
+  // The builder shows what publish would reject as soon as it opens the draft.
+  const checked = w.draft === null ? null : validateDraft(w.draft, runLimits);
+  const validation = checked ? (checked.ok ? checked.validation : checked.errors) : [];
+  res.json({ workflow: workflowOut(w, true), validation });
 }));
 
 // Saves the draft only; running versions are immutable and change only on publish.
@@ -221,16 +254,12 @@ router.put('/workflows/:workflowId', ...write, handle(async (req, res) => {
   const { projectId, workflowId } = ids(req);
   const body = parse(updateBody, req.body, res);
   if (!body) return;
-  let warnings: unknown[] = [];
-  if (body.definition !== undefined) {
-    const result = validate(body.definition);
-    if (!result.ok) return res.status(400).json({ error: 'Invalid workflow definition', errors: result.errors });
-    warnings = result.warnings;
-  }
+  const checked = checkDraft(body.definition, res);
+  if (!checked) return;
   const { definition, ...fields } = body;
   const w = await updateWorkflow(projectId, workflowId, { ...fields, draft: definition as Prisma.InputJsonValue | undefined });
   if (!w) return notFound(res, 'Workflow');
-  res.json({ workflow: workflowOut(w, true), warnings });
+  res.json({ workflow: workflowOut(w, true), ...checked });
 }));
 
 router.post('/workflows/:workflowId/publish', ...write, limits.workflowPublish, handle(async (req, res) => {

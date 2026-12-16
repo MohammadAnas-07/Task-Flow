@@ -81,7 +81,7 @@ io.on('connection', (socket) => {
 
 // Routes
 app.use('/api/auth', authRoutes);
-app.use('/api/projects/:projectId', workflowRoutes); // /workflows and /runs only
+app.use('/api/projects/:projectId', workflowRoutes); // /workflows, /runs, /workflow-catalog, /workflow-integrations only
 app.use('/api/projects', projectRoutes);
 app.use('/api/projects/:id/activity', activityRoutes);
 app.use('/api/projects/:projectId/tasks', taskRoutes);

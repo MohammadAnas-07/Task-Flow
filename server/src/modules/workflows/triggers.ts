@@ -47,6 +47,8 @@ export type TriggerDefinition = {
   eventType: string | null;
   payloadSchema: z.ZodType;
   buildContext(payload: unknown): Record<string, unknown>;
+  // Template paths the context offers, for the builder's {{variable}} helper (a test keeps it in sync).
+  variables: readonly string[];
 };
 
 const taskContext = (payload: z.infer<typeof taskEvent>) => {
@@ -60,9 +62,19 @@ const taskContext = (payload: z.infer<typeof taskEvent>) => {
   };
 };
 
+const TASK_VARIABLES = [
+  ...['id', 'title', 'description', 'status', 'priority', 'dueDate', 'tags', 'projectId', 'assigneeId', 'creatorId', 'createdAt', 'updatedAt'].map((f) => `task.${f}`),
+  'assignee.id',
+  'assignee.name',
+  'actor.id',
+  'project.id',
+  'change.statusChangedTo',
+  'change.changedFields',
+];
+
 const TRIGGERS: readonly TriggerDefinition[] = [
-  { type: 'task.created', eventType: 'TASK_CREATED', payloadSchema: taskEvent, buildContext: (p) => taskContext(taskEvent.parse(p)) },
-  { type: 'task.updated', eventType: 'TASK_UPDATED', payloadSchema: taskEvent, buildContext: (p) => taskContext(taskEvent.parse(p)) },
+  { type: 'task.created', eventType: 'TASK_CREATED', payloadSchema: taskEvent, buildContext: (p) => taskContext(taskEvent.parse(p)), variables: TASK_VARIABLES },
+  { type: 'task.updated', eventType: 'TASK_UPDATED', payloadSchema: taskEvent, buildContext: (p) => taskContext(taskEvent.parse(p)), variables: TASK_VARIABLES },
   // No outbox event yet: the webhook endpoint (later chunk) validates the body with this schema.
   {
     type: 'webhook.received',
@@ -72,6 +84,7 @@ const TRIGGERS: readonly TriggerDefinition[] = [
       const parsed = webhookEvent.parse(p);
       return { webhook: { body: parsed.body }, project: { id: parsed.projectId } };
     },
+    variables: ['webhook.body', 'project.id'],
   },
 ];
 

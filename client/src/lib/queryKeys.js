@@ -6,6 +6,10 @@ export const queryKeys = {
   projectTasks: (projectId) => ['projects', projectId, 'tasks'],
   tasks: (projectId, params) => ['projects', projectId, 'tasks', params],
   notifications: () => ['notifications'],
+  workflows: (projectId) => ['projects', projectId, 'workflows'],
+  workflow: (projectId, workflowId) => ['projects', projectId, 'workflows', workflowId],
+  workflowCatalog: (projectId) => ['projects', projectId, 'workflow-catalog'],
+  workflowIntegrations: (projectId) => ['projects', projectId, 'workflow-integrations'],
 };
 
 // Query string for GET /api/projects/:id/tasks; empty filters are left out.
