@@ -34,6 +34,7 @@ Binding for every chunk. Read with `docs/memory.md` before starting work.
 - **CI must be green** before asking for review. Locally mirror CI: `npm ci && npm test` in `server/`, `npm ci && npm run build` in `client/` (plus lint once it exists).
 - CI runs only on PRs to `main` and pushes to `main`. A branch needs a PR before remote CI runs.
 - Never merge. The owner reviews and merges.
+- No separate docs-only PRs. memory.md/COVERAGE.md updates go in the same chunk PR. Post-merge status fixes go in the next chunk's branch.
 - Never force-push `main`. Never skip hooks.
 
 ## End of every chunk
