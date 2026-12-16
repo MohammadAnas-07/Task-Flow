@@ -30,6 +30,7 @@ const taskEvent = z.object({
   actorId: id,
   task,
   statusChangedTo: z.string().max(32).nullable().optional(),
+  changedFields: z.array(z.string().max(32)).max(20).optional(),
 });
 
 const webhookEvent = z.object({
@@ -55,7 +56,7 @@ const taskContext = (payload: z.infer<typeof taskEvent>) => {
     assignee: assignee ?? null,
     actor: { id: payload.actorId },
     project: { id: payload.projectId },
-    change: { statusChangedTo: payload.statusChangedTo ?? null },
+    change: { statusChangedTo: payload.statusChangedTo ?? null, changedFields: payload.changedFields ?? [] },
   };
 };
 

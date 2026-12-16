@@ -56,7 +56,10 @@ const capError = (message: string | null | undefined) => (message == null ? mess
 
 // Workflows
 
-export const createWorkflow = (projectId: string, data: { name: string; description?: string; createdById?: string }) =>
+export const createWorkflow = (
+  projectId: string,
+  data: { name: string; description?: string; createdById?: string; draft?: Prisma.InputJsonValue }
+) =>
   prisma.workflow.create({ data: { ...data, projectId } });
 
 export const getWorkflow = (projectId: string, workflowId: string) =>
@@ -71,7 +74,7 @@ export const listWorkflows = (projectId: string, filter: { status?: WorkflowStat
 export const updateWorkflow = async (
   projectId: string,
   workflowId: string,
-  data: { name?: string; description?: string | null; status?: WorkflowStatus }
+  data: { name?: string; description?: string | null; status?: WorkflowStatus; draft?: Prisma.InputJsonValue }
 ) => {
   check(WORKFLOW_STATUSES, data.status, 'workflow status');
   return orNull(prisma.workflow.update({ where: { id: workflowId, projectId }, data }));
@@ -111,7 +114,7 @@ export const listVersions = (projectId: string, workflowId: string) =>
 // Idempotent on (workflowId, idempotencyKey): a repeat returns the existing run with created=false.
 export const createRun = async (
   projectId: string,
-  data: { workflowVersionId: string; idempotencyKey: string; triggerPayload?: unknown; context?: unknown; depth?: number }
+  data: { workflowVersionId: string; idempotencyKey: string; triggerPayload?: unknown; context?: unknown; depth?: number; retryOfId?: string }
 ) => {
   const version = await prisma.workflowVersion.findFirst({
     where: { id: data.workflowVersionId, workflow: { projectId } },
@@ -129,6 +132,7 @@ export const createRun = async (
         triggerPayload: summarize(data.triggerPayload),
         context: summarize(data.context),
         depth: data.depth,
+        retryOfId: data.retryOfId,
         expiresAt: new Date(Date.now() + RUN_RETENTION_MS),
       },
     });
@@ -279,3 +283,51 @@ export const decideApproval = async (
   });
   return count ? getApproval(projectId, approvalId) : null;
 };
+
+// Cursor pages: newest first, ties broken by id, so a page boundary never skips or repeats a row.
+// The cursor is opaque to clients (base64url of "<createdAt ISO>|<id>"); a malformed one reads as null.
+export const PAGE_LIMITS = { default: 20, max: 100 } as const;
+type Cursor = { createdAt: Date; id: string };
+
+export const encodeCursor = (row: Cursor): string => Buffer.from(`${row.createdAt.toISOString()}|${row.id}`).toString('base64url');
+export const decodeCursor = (cursor: string): Cursor | null => {
+  const [iso, id] = Buffer.from(cursor, 'base64url').toString('utf8').split('|');
+  const createdAt = new Date(iso);
+  return id && /^[A-Za-z0-9_-]{1,64}$/.test(id) && !Number.isNaN(createdAt.getTime()) ? { createdAt, id } : null;
+};
+const afterCursor = (c: Cursor | null) =>
+  c ? { OR: [{ createdAt: { lt: c.createdAt } }, { createdAt: c.createdAt, id: { lt: c.id } }] } : {};
+const page = <T extends Cursor>(rows: T[], take: number) => ({
+  items: rows.slice(0, take),
+  nextCursor: rows.length > take ? encodeCursor(rows[take - 1]) : null,
+});
+
+export const listWorkflowsPage = async (projectId: string, q: { status?: WorkflowStatus; cursor: Cursor | null; take: number }) =>
+  page(
+    await prisma.workflow.findMany({
+      where: { projectId, status: check(WORKFLOW_STATUSES, q.status, 'workflow status'), ...afterCursor(q.cursor) },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: q.take + 1,
+    }),
+    q.take
+  );
+
+export const listRunsPage = async (
+  projectId: string,
+  q: { workflowId?: string; status?: RunStatus; from?: Date; to?: Date; cursor: Cursor | null; take: number }
+) =>
+  page(
+    await prisma.workflowRun.findMany({
+      where: {
+        projectId,
+        workflowId: q.workflowId,
+        status: check(RUN_STATUSES, q.status, 'run status'),
+        createdAt: q.from || q.to ? { gte: q.from, lt: q.to } : undefined,
+        ...afterCursor(q.cursor),
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: q.take + 1,
+      include: { version: { select: { versionNumber: true } } },
+    }),
+    q.take
+  );

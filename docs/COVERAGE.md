@@ -63,6 +63,8 @@ The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
 | socket | task:collab_join | member of the task's project |
 | socket | task:collab_update, task:presence | only sockets admitted by `task:collab_join` |
 | socket | leave_*, task:collab_leave, disconnect | own socket only |
+| HTTP | GET /api/projects/:projectId/workflows, /workflows/:workflowId, /workflows/:workflowId/runs, /runs, /runs/:runId, /runs/:runId/steps | member. Foreign or unknown workflow/run ids return 404 (every lookup is `where { id, projectId }`) |
+| HTTP | POST /workflows, PUT /workflows/:workflowId, POST /workflows/:workflowId/{publish,activate,deactivate,test}, POST /runs/:runId/{retry,cancel} | admin (workflows act with the creator's authority, so a MEMBER cannot widen access through one). Per-user limits: write 120/15 min, publish+retry 30/15 min, test 20/15 min; Origin check applies |
 
 ## Migration map (BLUEPRINT → real files)
 
@@ -212,7 +214,7 @@ The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
 | `E1.9` | Code splitting | TODO | Chunk 13 |
 | `E1.10` | CDN for static assets | TODO | Chunk 38 |
 | `E1.11` | Server-side caching | TODO | Chunk 38 |
-| `E1.12` | Pagination | TODO | Chunk 12 |
+| `E1.12` | Pagination | DONE. Workflow and run lists use opaque cursors (`createdAt desc, id desc`), limit 1-100 (default 20), filters status / workflowId / date range on existing indexes. BLUEPRINT 9.1/9.2 routes nest under `/api/projects/:projectId` (`/workflows...`, `/runs...`). Tests: `workflowApi.db.test.js` | Chunk 12 |
 | `E1.13` | Lighthouse before/after | TODO | Chunk 38 |
 | `E1.14` | Compress API payloads | TODO | Chunk 38 |
 | `E1.15` | Remove re-renders | TODO | Chunk 13 |

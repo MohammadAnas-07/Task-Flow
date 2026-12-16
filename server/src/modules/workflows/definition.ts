@@ -55,7 +55,7 @@ export type DefinitionErrorCode =
 export type DefinitionError = { code: DefinitionErrorCode; message: string; nodeId?: string; edgeIndex?: number; path?: string };
 
 // Warnings never block publishing; they flag a workflow that is valid but cannot finish as built.
-export type DefinitionWarning = { code: 'DELAY_EXCEEDS_RUN_DURATION'; message: string };
+export type DefinitionWarning = { code: 'DELAY_EXCEEDS_RUN_DURATION' | 'TASK_UPDATED_WITHOUT_FILTER'; message: string };
 
 export type ValidateResult =
   | { ok: true; definition: WorkflowDefinition; warnings: DefinitionWarning[] }
@@ -243,6 +243,12 @@ export const validateDefinition = (input: unknown, options: ValidateOptions = {}
   if (errors.length > 0) return { ok: false, errors };
 
   const warnings: DefinitionWarning[] = [];
+  if (def.trigger.type === 'task.updated' && !(def.trigger.config as { changedFields?: unknown } | undefined)?.changedFields) {
+    warnings.push({
+      code: 'TASK_UPDATED_WITHOUT_FILTER',
+      message: 'Runs on every task edit, including kanban drags; set changedFields so only real changes start it',
+    });
+  }
   const limitMs = options.maxRunDurationMs;
   if (limitMs !== undefined && maxDelaySeconds !== undefined && maxDelaySeconds * 1000 >= limitMs) {
     warnings.push({

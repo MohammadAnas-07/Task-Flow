@@ -9,6 +9,8 @@ export const MAX_DELAY_SECONDS = 7 * 24 * 60 * 60;
 const id = z.string().min(1).max(64);
 const TASK_STATUSES = ['TODO', 'IN_PROGRESS', 'DONE'] as const;
 const TASK_PRIORITIES = ['LOW', 'MEDIUM', 'HIGH'] as const;
+// Task fields a task.updated trigger may filter on. `order` is left out on purpose: kanban drags only reorder.
+export const TASK_CHANGE_FIELDS = ['title', 'description', 'status', 'priority', 'assigneeId', 'dueDate', 'tags'] as const;
 
 export type NodeKind = 'trigger' | 'condition' | 'action' | 'end';
 
@@ -49,9 +51,9 @@ const node = (type: string, kind: NodeKind, configSchema: z.ZodType, handles: re
   define({ type, kind, handles, hasOutputs: kind !== 'end', configSchema });
 
 const DEFINITIONS: readonly NodeDefinition[] = [
-  // Trigger filters (status, fields) can be added later; for now triggers take no settings.
   node('task.created', 'trigger', z.strictObject({})),
-  node('task.updated', 'trigger', z.strictObject({})),
+  // changedFields: start only when one of these fields actually changed (the outbox event lists them).
+  node('task.updated', 'trigger', z.strictObject({ changedFields: z.array(z.enum(TASK_CHANGE_FIELDS)).min(1).max(TASK_CHANGE_FIELDS.length).optional() })),
   // The webhook secret lives server-side with the endpoint, never in the definition.
   node('webhook.received', 'trigger', z.strictObject({})),
   node('condition', 'condition', conditionSchema, ['true', 'false']),

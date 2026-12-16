@@ -276,7 +276,7 @@ describe('trigger registry', () => {
     const ctx = buildTriggerContext('task.updated', payload);
     expect(ctx.task).toEqual({ id: 't1', title: 'Ship it', description: null, status: 'DONE', priority: 'HIGH', tags: ['a'], projectId: 'p1', assigneeId: 'u2', creatorId: 'u1' });
     expect(ctx.assignee).toEqual({ id: 'u2', name: 'Sam' });
-    expect(ctx.change).toEqual({ statusChangedTo: 'DONE' });
+    expect(ctx.change).toEqual({ statusChangedTo: 'DONE', changedFields: [] });
     const text = JSON.stringify(ctx);
     for (const leaked of ['email', 'gcal-secret-id', 'xoxb', 'private', 'descriptionState', 'creator"']) expect(text).not.toContain(leaked);
   });

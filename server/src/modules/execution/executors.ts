@@ -135,6 +135,39 @@ const sendSlackMessage: NodeExecutor = {
   },
 };
 
+// A project's connected Slack integration, decided without loading or decrypting the token: a webhook, or a
+// stored token plus a channel (what slack.service sendSlackMessage needs to post).
+export const connectedSlackWhere = (projectId: string, integrationId: string): Prisma.IntegrationWhereInput => ({
+  id: integrationId,
+  projectId,
+  type: 'SLACK',
+  OR: [{ webhookUrl: { not: null } }, { channelId: { not: null }, encryptedAccessToken: { not: '' } }],
+});
+
+// Dry-run (test endpoint) stand-ins for executors with side effects: read-only checks, then describe what
+// WOULD happen. No task write, no Slack call, no credential decryption. Pure executors run as they are.
+export const simulators: Record<string, (config: unknown, projectId: string) => Promise<NodeResult>> = {
+  async 'action.task.create'(config) {
+    const c = config as { title: string; status?: string; priority?: string; assigneeId?: string };
+    return { status: 'succeeded', output: { simulated: true, wouldCreateTask: { title: c.title, status: c.status, priority: c.priority, assigneeId: c.assigneeId } } };
+  },
+  async 'action.task.update'(config, projectId) {
+    const { taskId, ...fields } = config as { taskId: string } & Record<string, unknown>;
+    const task = await prisma.task.findFirst({ where: { id: taskId, projectId }, select: { id: true } });
+    if (!task) return failed('Task not found in this project');
+    return { status: 'succeeded', output: { simulated: true, wouldUpdateTask: taskId, fields: Object.keys(fields) } };
+  },
+  async 'action.slack.send_message'(config, projectId) {
+    const { integrationId, message } = config as { integrationId: string; message: string };
+    const integration = await prisma.integration.findFirst({ where: connectedSlackWhere(projectId, integrationId), select: { channelName: true } });
+    if (!integration) return failed('No connected Slack integration with this id in the project');
+    return { status: 'succeeded', output: { simulated: true, wouldPostTo: integration.channelName ?? 'Slack', message } };
+  },
+  async 'flow.delay'(config) {
+    return { status: 'succeeded', output: { simulated: true, wouldWaitSeconds: (config as { seconds: number }).seconds } };
+  },
+};
+
 export const executors: Record<string, NodeExecutor> = {
   'action.task.create': createTask,
   'action.task.update': updateTask,

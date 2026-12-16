@@ -29,6 +29,7 @@ const savedViewRoutes = require('./routes/savedView.routes');
 const integrationRoutes = require('./routes/integration.routes');
 const exportRoutes = require('./routes/export.routes');
 const healthRoutes = require('./routes/health.routes');
+const workflowRoutes = require('./modules/workflowApi/routes.ts').default;
 const logger = require('./lib/logger');
 
 const { requestLogger, withRequestContext } = logger;
@@ -80,6 +81,7 @@ io.on('connection', (socket) => {
 
 // Routes
 app.use('/api/auth', authRoutes);
+app.use('/api/projects/:projectId', workflowRoutes); // /workflows and /runs only
 app.use('/api/projects', projectRoutes);
 app.use('/api/projects/:id/activity', activityRoutes);
 app.use('/api/projects/:projectId/tasks', taskRoutes);

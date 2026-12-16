@@ -13,7 +13,7 @@ import { TRIGGER_ID, validateDefinition, type WorkflowDefinition } from '../work
 import { getNodeDefinition, type NodeResult } from '../workflows/nodes.ts';
 import { renderTemplate } from '../workflows/template.ts';
 import { SUMMARY_MAX_BYTES, createRun, recordStepRun, settleStepRun, updateStepRun } from '../workflows/repository.ts';
-import { StepNotRunningError, executors, type ExecutionRuntime } from './executors.ts';
+import { StepNotRunningError, executors, simulators, type ExecutionRuntime } from './executors.ts';
 import { redact, redactText } from './redact.ts';
 import { cancelIfRequested, isTerminal, transition } from './runState.ts';
 
@@ -84,11 +84,12 @@ export type StartRunInput = {
   context: Record<string, unknown>;
   triggerPayload?: unknown;
   depth?: number;
+  retryOfId?: string;
 };
 
 // Creates the run (idempotent) and queues it, or rejects it over a limit. Null when the version is not in the project.
 export const startRun = async (input: StartRunInput) => {
-  const { projectId, workflowVersionId, idempotencyKey, context, triggerPayload, depth } = input;
+  const { projectId, workflowVersionId, idempotencyKey, context, triggerPayload, depth, retryOfId } = input;
   const contextBytes = Buffer.byteLength(JSON.stringify(context));
   const fits = contextBytes <= SUMMARY_MAX_BYTES;
   const result = await createRun(projectId, {
@@ -96,6 +97,7 @@ export const startRun = async (input: StartRunInput) => {
     idempotencyKey,
     context: fits ? context : undefined,
     depth,
+    retryOfId,
     triggerPayload: redact(triggerPayload),
   });
   if (!result?.created) return result && { ...result, rejected: null };
@@ -360,4 +362,35 @@ export const recoverRuns = async (): Promise<number> => {
   }
   if (runs.length) logger.info({ found: runs.length, queued }, 'Workflow run recovery sweep');
   return queued;
+};
+
+export type SimulatedStep = { nodeId: string; type: string; status: 'SUCCEEDED' | 'FAILED'; input: unknown; output?: unknown; error?: string };
+
+// Dry run for the test endpoint: walks the graph in memory with the same ordering, templating and
+// conditions as processRun, but side-effecting nodes go through `simulators`. Writes nothing, creates no
+// run row (so it never counts toward run limits), enqueues nothing.
+export const simulateRun = async (projectId: string, def: WorkflowDefinition, triggerContext: Record<string, unknown>): Promise<SimulatedStep[]> => {
+  const latest = new Map<string, WorkflowStepRun>();
+  const out: SimulatedStep[] = [];
+  for (let nodeId = nextNode(def, latest); nodeId; nodeId = nextNode(def, latest)) {
+    const node = def.nodes.find((n) => n.id === nodeId) as WorkflowDefinition['nodes'][number];
+    const executor = executors[node.type];
+    const steps: Record<string, unknown> = {};
+    for (const [id, s] of latest) steps[id] = s.outputSummary ?? {};
+    const context = { ...triggerContext, steps };
+    const config = renderConfig(node.type, node.config ?? {}, context, executor?.escape);
+    const simulate = simulators[node.type];
+    let result: NodeResult;
+    if (simulate) result = await simulate(config, projectId);
+    else if (executor?.sideEffect === 'none') result = await executor.execute(context, config, {} as ExecutionRuntime);
+    else result = { status: 'failed', error: `No dry run for "${node.type}"`, retryable: false };
+    if (result.status !== 'succeeded') {
+      out.push({ nodeId, type: node.type, status: 'FAILED', input: redact(config), error: redactText(result.status === 'failed' ? result.error : 'waits') });
+      break;
+    }
+    const output = result.handle === undefined ? result.output : { ...result.output, handle: result.handle };
+    out.push({ nodeId, type: node.type, status: 'SUCCEEDED', input: redact(config), output: redact(output) });
+    latest.set(nodeId, { nodeId, attempt: 1, status: 'SUCCEEDED', outputSummary: (output ?? {}) as object } as WorkflowStepRun);
+  }
+  return out;
 };
