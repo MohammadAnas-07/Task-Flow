@@ -19,6 +19,15 @@ const originOf = (payload: Record<string, unknown>): Origin | null => {
   return o && typeof o.workflowId === 'string' && Number.isInteger(o.depth) ? (o as Origin) : null;
 };
 
+// task.updated changedFields filter: start only when a listed field changed. An event without the list
+// (written before the filter existed) matches no filtered workflow.
+export const changedFieldMatches = (definition: unknown, payload: Record<string, unknown>): boolean => {
+  const wanted = (definition as { trigger?: { config?: { changedFields?: unknown } } }).trigger?.config?.changedFields;
+  if (!Array.isArray(wanted)) return true;
+  const changed = Array.isArray(payload.changedFields) ? payload.changedFields : [];
+  return wanted.some((field) => changed.includes(field));
+};
+
 // Returns the number of runs started or found (a repeat delivery finds the runs it started before).
 export const startTriggeredRuns = async (event: TriggerEvent): Promise<number> => {
   const triggerTypes = triggersForEvent(event.type).map((t) => t.type);
@@ -41,6 +50,7 @@ export const startTriggeredRuns = async (event: TriggerEvent): Promise<number> =
     const triggerType = (version?.definition as { trigger?: { type?: unknown } } | null)?.trigger?.type;
     if (!version || typeof triggerType !== 'string' || !triggerTypes.includes(triggerType)) continue;
     if (origin?.workflowId === workflow.id) continue; // its own action's event
+    if (!changedFieldMatches(version.definition, payload)) continue;
     let context: Record<string, unknown>;
     try {
       context = buildTriggerContext(triggerType, payload);

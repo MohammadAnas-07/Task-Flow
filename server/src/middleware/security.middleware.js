@@ -1,5 +1,5 @@
 // @ts-check
-const { rateLimit } = require('express-rate-limit');
+const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
 const { FallbackStore } = require('../modules/ratelimit/index.ts');
 const logger = require('../lib/logger');
 
@@ -75,6 +75,8 @@ const limiter = (name, limit, windowMs, extra = {}) =>
   rateLimit({ windowMs, limit, standardHeaders: 'draft-7', legacyHeaders: false, message: TOO_MANY, store: new FallbackStore(name), ...extra });
 
 const MINUTE = 60 * 1000;
+/** @param {import('express').Request} req */
+const userKey = (req) => (req.user?.userId ? `u:${req.user.userId}` : ipKeyGenerator(req.ip || ''));
 
 const limits = {
   // Generous: drag-and-drop sends bursts and teams share one office IP.
@@ -83,6 +85,11 @@ const limits = {
   ai: limiter('ai', 10, 15 * MINUTE),
   export: limiter('export', 10, 15 * MINUTE),
   oauth: limiter('oauth', 20, 15 * MINUTE),
+  // Workflow API, mounted after auth and keyed by user (teams share an office IP). Dry runs, publishes and
+  // retries are the expensive or risky calls, so they get their own tighter budgets.
+  workflowWrite: limiter('wf-write', 120, 15 * MINUTE, { keyGenerator: userKey }),
+  workflowPublish: limiter('wf-publish', 30, 15 * MINUTE, { keyGenerator: userKey }),
+  workflowTest: limiter('wf-test', 20, 15 * MINUTE, { keyGenerator: userKey }),
 };
 
 // Body-parser errors carry a status and type; everything else is a 500. Never echo err.message.

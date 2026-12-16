@@ -27,6 +27,15 @@ const createTaskInTx = async (tx, { projectId, actorId, data, origin }) => {
 };
 
 // `previous` is the task row before the change (already checked to be in the project).
+// Fields whose value differs from the stored task. The controller sets every key present in the body,
+// so presence alone would mark unchanged fields; task.updated trigger filters read this list.
+const sameValue = (a, b) => {
+  if (a instanceof Date || b instanceof Date) return (a ? new Date(a).getTime() : null) === (b ? new Date(b).getTime() : null);
+  if (Array.isArray(a) || Array.isArray(b)) return JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
+  return (a ?? null) === (b ?? null);
+};
+const changedFieldsOf = (previous, data) => Object.keys(data).filter((k) => !sameValue(data[k], previous[k]));
+
 const updateTaskInTx = async (tx, { projectId, actorId, previous, data, origin }) => {
   const task = await tx.task.update({
     where: { id: previous.id },
@@ -41,9 +50,10 @@ const updateTaskInTx = async (tx, { projectId, actorId, previous, data, origin }
     task,
     assignedTo: reassigned ? data.assigneeId : null,
     statusChangedTo: statusChanged ? data.status : null,
+    changedFields: changedFieldsOf(previous, data),
     ...(origin && { origin }),
   });
   return { task, eventId: event.id, statusChanged };
 };
 
-module.exports = { createTaskInTx, updateTaskInTx };
+module.exports = { createTaskInTx, updateTaskInTx, changedFieldsOf };

@@ -243,6 +243,9 @@ enum ActivityType {
   TASK_UPDATED
   TASK_COMPLETED
   COMMENT_ADDED
+  WORKFLOW_PUBLISHED
+  WORKFLOW_ACTIVATED
+  WORKFLOW_DEACTIVATED
 }
 
 model Activity {
@@ -286,6 +289,7 @@ model Workflow {
   description   String?
   status        String   @default("DRAFT") // DRAFT | ACTIVE | INACTIVE | ARCHIVED
   latestVersion Int      @default(0) // bumped in the publish transaction; the row lock serialises publishes
+  draft         Json? // editable definition; publish copies it into an immutable WorkflowVersion
   createdById   String?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
@@ -322,6 +326,7 @@ model WorkflowRun {
   idempotencyKey    String
   triggerPayload    Json? // capped summary, not the raw payload
   context           Json? // redacted trigger context the steps template from; never rebuilt from the outbox (pruned after 7 days)
+  retryOfId         String? // the FAILED run this one retries (same project, same pinned version)
   depth             Int       @default(0) // workflow chain depth: 0 = started by a person, n = started by run n-1's action (loop guard)
   cancelRequested   Boolean   @default(false) // honoured between steps
   resumeAt          DateTime? // WAITING runs: when the delayed job resumes them
