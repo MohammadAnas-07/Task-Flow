@@ -2,7 +2,13 @@
 
 Update at the end of every chunk. Newest first.
 
-## Current state (2026-12-16, Chunk 13 in progress on `chunk-13-client-foundation`)
+## Current state (2026-12-16, Chunk 14 in progress on `chunk-14-builder`)
+- Chunk 14 (no new IDs, no migration): visual workflow builder. Lenient draft save: `validateDraft` (`workflows/definition.ts`) refuses only unsafe input (raw-input caps, prototype keys, strict top-level keys, schemaVersion, max nodes/edges, unique/non-reserved node ids); everything publish would reject comes back as `validation` (typed `DefinitionError[]`), on POST/PUT and on GET `/workflows/:id`. The trigger is optional in a draft (`MISSING_TRIGGER`). Publish stays strict (`validateDefinition`).
+- `GET /api/projects/:projectId/workflow-catalog` (`workflows/catalog.ts`): node types, labels, categories, handles, `hasOutputs`, default config, config JSON Schema from Zod (`z.toJSONSchema`; template fields carry `x-template: true`), trigger types with whitelisted `variables` (kept in sync with `buildContext` by a test), limits. `GET /workflow-integrations`: connected Slack of the project (`connectedSlackInProject`), `{id, provider, displayName}` only. Both: any member; non-member or unknown project 404.
+- Client: `@xyflow/react` 12 (13 is a breaking major; pinned `^12.12.1`) and `zustand` 5. Pure editor logic in `client/src/lib/workflowEditor.js` (vanilla store, `toDefinition`/`fromDefinition` writing only server keys, short ids, connection rules, revision-based dirty flag, read-only), tested with `node --test`. Routes `/workflows` (list + create, project picker) and `/workflows/:projectId/:workflowId` (builder), both lazy. Builder chunk 194 kB (gzip 62); main 532 kB (limit 600). Only Save is wired; Test/Publish/Activate are disabled placeholders (Chunk 15).
+- CSP: no change. React Flow injects no `<style>` tags; it uses inline `style` attributes (already allowed by `style-src 'unsafe-inline'`) and its stylesheet ships in the lazy builder CSS chunk served from `'self'`. React Flow attribution is shown (MIT; hiding it needs Pro).
+
+## Previous state (after Chunk 13, merged as PR #44)
 - Client: route-level `React.lazy` + one Suspense fallback (loaders in Chunk 27). TaskModal (Yjs), Export, Integrations, Profile/Settings modals load lazily; Analytics (recharts) is its own route chunk. Main JS 1,302.41 kB (gzip 394.17) -> 529.94 kB (gzip 171.87).
 - Sentry client is a lazy chunk, loaded only when `VITE_SENTRY_DSN` is set; errors before it loads are not reported. `vite:preloadError` reloads the page once (10 s guard) so tabs open across a deploy pick up the new chunks.
 - TanStack Query v5 (`@tanstack/react-query`): `lib/queryClient.js` (retry off, no refetch on focus), `lib/queryKeys.js`, `api/queries.js`, `lib/listCache.js`. Migrated: projects list (also AI assistant), project detail + tasks, notifications. `AuthContext` clears the cache on login, signup and logout (a 401 redirect reloads the page). State split documented in `docs/architecture.md`.
@@ -17,7 +23,7 @@ Update at the end of every chunk. Newest first.
 - Prod migrated 2026-12-16 by the owner: `3_workflow_api` applied with `migrate deploy` on production Neon, direct URL, `migrate status` up to date, before PR #43 merged. Next migrations follow the same order: backup branch, migrate on prod, then merge.
 - Chunk 12 (E1.12): workflow + run HTTP API in `server/src/modules/workflowApi/routes.ts`, mounted at `/api/projects/:projectId` (BLUEPRINT 9.1/9.2 paths nest under the project so `requireRole` scopes them). Reads: member. Writes (create, draft PUT, publish, activate, deactivate, test, retry, cancel): owner/ADMIN. Every lookup is `{ id, projectId }`, so foreign ids give 404. Zod on params/query/body. Explicit serializers: never `run.context`, never integration rows; step summaries are already redacted.
 - Migration `3_workflow_api` (additive): `Workflow.draft` JSONB (256 KB CHECK, API caps 64 KB), `WorkflowRun.retryOfId`, `ActivityType` += `WORKFLOW_PUBLISHED/ACTIVATED/DEACTIVATED`. Applied on prod (see above).
-- Draft PUT validates and rejects invalid definitions (literal brief). Open risk for the Chunk 13 editor: a half-built graph (unreachable nodes) cannot be saved.
+- Draft PUT validated and rejected invalid definitions (literal brief); made lenient in Chunk 14.
 - Publish: `validateDefinition` with `maxRunDurationMs`, warnings returned; `publishVersion` (row-lock counter) gives distinct numbers under concurrency. Activate: needs a published version; every `integrationId` in it must be a connected SLACK integration of the project (`connectedSlackWhere`: webhook, or token + channel; nothing decrypted).
 - Quotas: 20 non-archived workflows, 10 ACTIVE per project (`WORKFLOW_API_LIMITS`), checked in a SERIALIZABLE transaction retried on P2034 (raw `FOR UPDATE` is lint-banned). Run limits still come from `startRun`.
 - `task.updated` filter: trigger config `changedFields` (allow-list `TASK_CHANGE_FIELDS`, no `order`). `updateTaskInTx` puts value-compared `changedFields` on the TASK_UPDATED event; `triggered.changedFieldMatches` skips filtered workflows when none changed (old events without the list match no filtered workflow). No filter = `TASK_UPDATED_WITHOUT_FILTER` warning.
@@ -199,7 +205,6 @@ Update at the end of every chunk. Newest first.
 - Lint is added in Chunk 2, not Chunk 0 (it changes package.json).
 
 ## Pending follow-ups
-- Before the Chunk 14 editor: workflow draft save becomes lenient. Draft PUT runs only safety/size checks, returns the full validation result as warnings, and stays strict only on publish.
 - Before the Chunk 15 UI: retry resumes from the failed step and does not rerun steps that succeeded.
 - Chunk 38: indexes on existing hot FK columns via `CREATE INDEX CONCURRENTLY` (by hand on prod, then a migration marked applied). See the E1.3 open question.
 - Custom domain / cross-site cookie: client (Vercel) and API (Render) are on different sites; decide the custom domain and the cookie setup.

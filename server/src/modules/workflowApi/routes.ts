@@ -243,7 +243,10 @@ router.get('/workflows/:workflowId', ...read, handle(async (req, res) => {
   const { projectId, workflowId } = ids(req);
   const w = await getWorkflow(projectId, workflowId);
   if (!w) return notFound(res, 'Workflow');
-  res.json({ workflow: workflowOut(w, true) });
+  // The builder shows what publish would reject as soon as it opens the draft.
+  const checked = w.draft === null ? null : validateDraft(w.draft, runLimits);
+  const validation = checked ? (checked.ok ? checked.validation : checked.errors) : [];
+  res.json({ workflow: workflowOut(w, true), validation });
 }));
 
 // Saves the draft only; running versions are immutable and change only on publish.

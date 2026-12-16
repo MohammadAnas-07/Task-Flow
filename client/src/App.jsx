@@ -22,6 +22,8 @@ const AiMeetingAssistant = lazy(() => import('./pages/AiMeetingAssistant'));
 const Analytics = lazy(() => import('./pages/Analytics'));
 const Subscription = lazy(() => import('./pages/Subscription'));
 const Landing = lazy(() => import('./pages/Landing'));
+const Workflows = lazy(() => import('./pages/Workflows'));
+const WorkflowBuilder = lazy(() => import('./pages/WorkflowBuilder'));
 
 const router = createBrowserRouter([
   {
@@ -70,6 +72,14 @@ const router = createBrowserRouter([
       {
         path: '/analytics',
         element: <Analytics />,
+      },
+      {
+        path: '/workflows',
+        element: <Workflows />,
+      },
+      {
+        path: '/workflows/:projectId/:workflowId',
+        element: <WorkflowBuilder />,
       },
       {
         path: '/subscription',

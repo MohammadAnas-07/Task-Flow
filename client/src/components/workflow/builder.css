@@ -1,0 +1,18 @@
+/* Workflow builder: visible keyboard focus on nodes and edges (DESIGN.md: visible focus). Loaded only by the
+   lazy builder route, next to React Flow's own stylesheet. */
+.react-flow__node:focus-visible,
+.react-flow__edge:focus-visible {
+  outline: 2px solid #111111;
+  outline-offset: 3px;
+  border-radius: 12px;
+}
+.react-flow__handle {
+  width: 10px;
+  height: 10px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .react-flow__edge-path,
+  .react-flow__viewport {
+    transition: none !important;
+  }
+}

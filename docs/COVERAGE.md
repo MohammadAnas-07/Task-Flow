@@ -63,6 +63,7 @@ The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
 | socket | task:collab_join | member of the task's project |
 | socket | task:collab_update, task:presence | only sockets admitted by `task:collab_join` |
 | socket | leave_*, task:collab_leave, disconnect | own socket only |
+| HTTP | GET /api/projects/:projectId/workflow-catalog, /workflow-integrations | member (`isProjectMember`); non-member or unknown project 404; catalog static and secret-free, integrations id/provider/displayName only (Chunk 14) |
 | HTTP | GET /api/projects/:projectId/workflows, /workflows/:workflowId, /workflows/:workflowId/runs, /runs, /runs/:runId, /runs/:runId/steps | member. Foreign or unknown workflow/run ids return 404 (every lookup is `where { id, projectId }`) |
 | HTTP | POST /workflows, PUT /workflows/:workflowId, POST /workflows/:workflowId/{publish,activate,deactivate,test}, POST /runs/:runId/{retry,cancel} | admin (workflows act with the creator's authority, so a MEMBER cannot widen access through one). Per-user limits: write 120/15 min, publish+retry 30/15 min, test 20/15 min; Origin check applies |
 
@@ -87,14 +88,14 @@ The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
 - `server/src/lib/yjs.js`: security fixes (Chunk 1); multi-instance safety (Chunk 7).
 - `server/src/controllers/auth.controller.js`: OAuth login hardening (Chunk 1); JWT and session hardening (Chunk 3).
 - `server/src/index.js`: security fixes (Chunk 1); helmet, limits, health, shutdown; the deadline `setInterval` becomes a repeatable job.
-- `client/src/App.jsx`: route-level `React.lazy` (Chunk 13).
+- `client/src/App.jsx`: route-level `React.lazy` (Chunk 13); `/workflows` and the builder route (Chunk 14).
 
 ### Create
 - `server/src/config/env.js` (1). `server/src/modules/queues/`, `server/src/worker.js`, `docker-compose.yml` (6).
 - `server/src/modules/events/` + `EventOutbox` model (8).
 - `server/src/modules/{workflows,execution,triggers,actions}/` + workflow models (9–12). `execution/` engine core shipped in Chunk 11 Part A (migration `2_execution_engine`); Part B added the task/Slack executors (`executors.ts`), trigger wiring with loop guard (`triggered.ts`, called from the TASK_CREATED/TASK_UPDATED outbox handlers) and the shared task write service (`services/task.service.js`). No migration in Part B. Chunk 11 has no checklist IDs.
 - `server/src/modules/{integrations,webhooks,approvals,ai}/` (16–22).
-- `client/src/pages/{Workflows,WorkflowBuilder,Executions,ExecutionDetail,Integrations,ApprovalInbox}.tsx` (14–20).
+- `client/src/pages/{Workflows,WorkflowBuilder,Executions,ExecutionDetail,Integrations,ApprovalInbox}` (14–20). Chunk 14 shipped `Workflows.jsx` (minimal list) and `WorkflowBuilder.jsx` as `.jsx`, matching the existing client, plus `components/workflow/` and `lib/workflowEditor.js`.
 - New modules are TypeScript with `allowJs` (owner decision); `tsconfig.json` is added in Chunk 6 (server) and Chunk 13 (client).
 
 ### Deprecate (only after the replacement is live and tested)

@@ -253,6 +253,10 @@ describeDbRedis('workflow API', () => {
       expect(saved.body.workflow.draft).toEqual(incomplete);
       expect(saved.body.validation.map((e) => e.code)).toEqual(expect.arrayContaining(['MISSING_TRIGGER', 'INVALID_CONFIG']));
       expect(saved.body.validation.find((e) => e.code === 'INVALID_CONFIG').nodeId).toBe('msg');
+      const reopened = await call('owner', 'get', `/${projectC.id}/workflows/${wf.id}`);
+      expect(reopened.body.validation).toEqual(saved.body.validation);
+      const extraKey = await call('owner', 'put', `/${projectC.id}/workflows/${wf.id}`, { definition: { ...incomplete, foo: 1 } });
+      expect([extraKey.status, extraKey.body.errors[0].code]).toEqual([400, 'INVALID_SHAPE']);
       const unknownTrigger = await call('owner', 'put', `/${projectC.id}/workflows/${wf.id}`, { definition: { schemaVersion: 1, trigger: { type: 'nope' }, nodes: [], edges: [] } });
       expect(unknownTrigger.status).toBe(200);
       expect(unknownTrigger.body.validation.map((e) => e.code)).toEqual(['INVALID_TRIGGER']);
