@@ -2,6 +2,7 @@ const prisma = require('../lib/prisma');
 const { logActivity } = require('../services/notification.service');
 const { isProjectMember } = require('../lib/access');
 const { recordEvent, publish, TX_OPTIONS } = require('../modules/events/index.ts');
+const { createTaskInTx, updateTaskInTx } = require('../services/task.service');
 const logger = require('../lib/logger');
 
 const getTasks = async (req, res) => {
@@ -84,34 +85,20 @@ const createTask = async (req, res) => {
     const formattedTags = Array.isArray(tags) ? tags : typeof tags === 'string' ? tags.split(',').map(t => t.trim()).filter(Boolean) : [];
 
     // The task and its event commit together; notifications, socket, Slack and Calendar run from the event.
-    const { task, eventId } = await prisma.$transaction(async (tx) => {
-      const task = await tx.task.create({
-        data: {
-          title,
-          description,
-          priority: priority || 'MEDIUM',
-          status: status || 'TODO',
-          assigneeId: assigneeId || null,
-          dueDate: dueDate ? new Date(dueDate) : null,
-          tags: formattedTags,
-          order: typeof order === 'number' ? order : 0,
-          projectId,
-          creatorId: userId,
-        },
-        include: {
-          assignee: { select: { id: true, name: true, email: true } },
-          creator: { select: { id: true, name: true, email: true } },
-          comments: true,
-        },
-      });
-      const event = await recordEvent(tx, 'TASK_CREATED', task.id, {
-        projectId,
-        actorId: userId,
-        task,
-        assignedTo: assigneeId && assigneeId !== userId ? assigneeId : null,
-      });
-      return { task, eventId: event.id };
-    }, TX_OPTIONS);
+    const { task, eventId } = await prisma.$transaction((tx) => createTaskInTx(tx, {
+      projectId,
+      actorId: userId,
+      data: {
+        title,
+        description,
+        priority: priority || 'MEDIUM',
+        status: status || 'TODO',
+        assigneeId: assigneeId || null,
+        dueDate: dueDate ? new Date(dueDate) : null,
+        tags: formattedTags,
+        order: typeof order === 'number' ? order : 0,
+      },
+    }), TX_OPTIONS);
     publish(eventId);
 
     await logActivity({
@@ -169,31 +156,10 @@ const updateTask = async (req, res) => {
       if (order !== undefined) updateData.order = typeof order === 'number' ? order : task.order;
     }
 
-    const statusChanged = status !== undefined && status !== task.status;
-    const { updatedTask, eventId } = await prisma.$transaction(async (tx) => {
-      const updatedTask = await tx.task.update({
-        where: { id: taskId },
-        data: updateData,
-        include: {
-          assignee: { select: { id: true, name: true, email: true } },
-          creator: { select: { id: true, name: true, email: true } },
-          comments: {
-            include: { user: { select: { id: true, name: true, email: true } } },
-          },
-        },
-      });
-      const event = await recordEvent(tx, 'TASK_UPDATED', taskId, {
-        projectId,
-        actorId: userId,
-        task: updatedTask,
-        assignedTo:
-          isAdmin && assigneeId !== undefined && assigneeId !== task.assigneeId && assigneeId && assigneeId !== userId
-            ? assigneeId
-            : null,
-        statusChangedTo: statusChanged ? status : null,
-      });
-      return { updatedTask, eventId: event.id };
-    }, TX_OPTIONS);
+    const { task: updatedTask, eventId, statusChanged } = await prisma.$transaction(
+      (tx) => updateTaskInTx(tx, { projectId, actorId: userId, previous: task, data: updateData }),
+      TX_OPTIONS
+    );
     publish(eventId);
 
     if (statusChanged) {

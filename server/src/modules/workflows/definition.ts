@@ -54,7 +54,15 @@ export type DefinitionErrorCode =
 
 export type DefinitionError = { code: DefinitionErrorCode; message: string; nodeId?: string; edgeIndex?: number; path?: string };
 
-export type ValidateResult = { ok: true; definition: WorkflowDefinition } | { ok: false; errors: DefinitionError[] };
+// Warnings never block publishing; they flag a workflow that is valid but cannot finish as built.
+export type DefinitionWarning = { code: 'DELAY_EXCEEDS_RUN_DURATION'; message: string };
+
+export type ValidateResult =
+  | { ok: true; definition: WorkflowDefinition; warnings: DefinitionWarning[] }
+  | { ok: false; errors: DefinitionError[] };
+
+// maxRunDurationMs: the execution engine's run limit, passed in so this module stays free of engine imports.
+export type ValidateOptions = { maxRunDurationMs?: number };
 
 const issuePath = (prefix: (string | number)[], issue: z.core.$ZodIssue) =>
   [...prefix, ...issue.path].map(String).join('.');
@@ -90,7 +98,8 @@ const checkConfigs = (def: WorkflowDefinition, errors: DefinitionError[]) => {
   }
 };
 
-const checkGraph = (def: WorkflowDefinition, errors: DefinitionError[]) => {
+// Returns the longest total delay (seconds) along any path from the trigger, or undefined when the graph is broken.
+const checkGraph = (def: WorkflowDefinition, errors: DefinitionError[]): number | undefined => {
   // Node id -> type; the trigger takes the reserved id.
   const types = new Map<string, string>([[TRIGGER_ID, def.trigger.type]]);
   for (const n of def.nodes) {
@@ -180,7 +189,7 @@ const checkGraph = (def: WorkflowDefinition, errors: DefinitionError[]) => {
     for (const [id, d] of indegree) {
       if (d > 0) errors.push({ code: 'CYCLE', nodeId: id, message: 'Part of a loop; loops are not supported' });
     }
-    return;
+    return undefined;
   }
 
   // Longest path from the trigger, along the topological order.
@@ -194,9 +203,22 @@ const checkGraph = (def: WorkflowDefinition, errors: DefinitionError[]) => {
   if (tooDeep) {
     errors.push({ code: 'TOO_DEEP', nodeId: tooDeep[0], message: `More than ${DEFINITION_LIMITS.maxDepth} steps in a row` });
   }
+
+  // Longest total delay, same walk: delay before a node plus its own flow.delay seconds.
+  const delaySeconds = new Map(def.nodes.map((n) => [n.id, n.type === 'flow.delay' ? Number((n.config as { seconds?: number })?.seconds) || 0 : 0]));
+  const delayBefore = new Map<string, number>([[TRIGGER_ID, 0]]);
+  let maxDelay = 0;
+  for (const id of order) {
+    const before = delayBefore.get(id);
+    if (before === undefined) continue; // unreachable
+    const total = before + (delaySeconds.get(id) ?? 0);
+    maxDelay = Math.max(maxDelay, total);
+    for (const t of outgoing.get(id) as string[]) delayBefore.set(t, Math.max(delayBefore.get(t) ?? 0, total));
+  }
+  return maxDelay;
 };
 
-export const validateDefinition = (input: unknown): ValidateResult => {
+export const validateDefinition = (input: unknown, options: ValidateOptions = {}): ValidateResult => {
   const problem = checkInput(input, DEFINITION_LIMITS.input);
   if (problem) return { ok: false, errors: [{ code: problem.code, path: problem.path, message: problem.message }] };
 
@@ -217,6 +239,16 @@ export const validateDefinition = (input: unknown): ValidateResult => {
 
   const errors: DefinitionError[] = [];
   checkConfigs(def, errors);
-  checkGraph(def, errors);
-  return errors.length > 0 ? { ok: false, errors } : { ok: true, definition: def };
+  const maxDelaySeconds = checkGraph(def, errors);
+  if (errors.length > 0) return { ok: false, errors };
+
+  const warnings: DefinitionWarning[] = [];
+  const limitMs = options.maxRunDurationMs;
+  if (limitMs !== undefined && maxDelaySeconds !== undefined && maxDelaySeconds * 1000 >= limitMs) {
+    warnings.push({
+      code: 'DELAY_EXCEEDS_RUN_DURATION',
+      message: `Delays add up to ${Math.round(maxDelaySeconds / 3600)} h on one path, but a run may last at most ${Math.round(limitMs / 3_600_000)} h, so it will fail`,
+    });
+  }
+  return { ok: true, definition: def, warnings };
 };

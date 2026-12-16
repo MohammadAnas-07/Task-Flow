@@ -41,7 +41,7 @@ const deepJson = (levels) => {
 describe('workflow definition validation', () => {
   test('accepts a valid if/else workflow', () => {
     const result = validateDefinition(def());
-    expect(result).toEqual({ ok: true, definition: expect.objectContaining({ schemaVersion: 1 }) });
+    expect(result).toEqual({ ok: true, definition: expect.objectContaining({ schemaVersion: 1 }), warnings: [] });
   });
 
   test('accepts the BLUEPRINT 6.3 example (versioned, Slack via integrationId, React Flow edge ids)', () => {
@@ -166,6 +166,34 @@ describe('workflow definition validation', () => {
 
     const edges = Array.from({ length: DEFINITION_LIMITS.maxEdges + 1 }, () => ({ source: 'trigger', target: 'check' }));
     expect(codes(validateDefinition(def({ edges })))).toEqual(['TOO_MANY_EDGES']);
+  });
+});
+
+describe('delay warning', () => {
+  const DAY = 24 * 60 * 60;
+  const EIGHT_DAYS_MS = 8 * DAY * 1000;
+  const delays = (...seconds) => {
+    const nodes = seconds.map((s, i) => ({ id: `d${i}`, type: 'flow.delay', config: { seconds: s } }));
+    const edges = nodes.map((n, i) => ({ source: i === 0 ? 'trigger' : nodes[i - 1].id, target: n.id }));
+    return { schemaVersion: 1, trigger: { type: 'task.created', config: {} }, nodes, edges };
+  };
+
+  it('warns when delays on one path reach the max run duration, without blocking', () => {
+    const result = validateDefinition(delays(7 * DAY, 7 * DAY), { maxRunDurationMs: EIGHT_DAYS_MS });
+    expect(result.ok).toBe(true);
+    expect(result.warnings).toEqual([expect.objectContaining({ code: 'DELAY_EXCEEDS_RUN_DURATION' })]);
+  });
+
+  it('takes the longest branch, not the sum of all delays', () => {
+    const def = delays(5 * DAY);
+    def.nodes.push({ id: 'b', type: 'flow.delay', config: { seconds: 5 * DAY } });
+    def.edges.push({ source: 'trigger', target: 'b' });
+    expect(validateDefinition(def, { maxRunDurationMs: EIGHT_DAYS_MS }).warnings).toEqual([]);
+  });
+
+  it('does not warn under the limit or without one', () => {
+    expect(validateDefinition(delays(7 * DAY), { maxRunDurationMs: EIGHT_DAYS_MS }).warnings).toEqual([]);
+    expect(validateDefinition(delays(7 * DAY, 7 * DAY)).warnings).toEqual([]);
   });
 });
 

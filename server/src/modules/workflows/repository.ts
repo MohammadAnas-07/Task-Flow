@@ -212,6 +212,23 @@ export const updateStepRun = async (
   );
 };
 
+// Finishes a RUNNING step, and only a RUNNING one: two writers racing on the same attempt (a timed-out
+// executor still committing, a re-delivered job) cannot both settle it. False when it was no longer RUNNING.
+// Pass the transaction client to commit the step result with the executor's own writes.
+export const settleStepRun = async (
+  projectId: string,
+  stepRunId: string,
+  data: { status: StepStatus; outputSummary?: unknown; errorMessage?: string | null },
+  client: Prisma.TransactionClient = prisma
+): Promise<boolean> => {
+  check(STEP_STATUSES, data.status, 'step status');
+  const { count } = await client.workflowStepRun.updateMany({
+    where: { id: stepRunId, status: 'RUNNING', run: { projectId } },
+    data: { ...data, outputSummary: summarize(data.outputSummary), errorMessage: capError(data.errorMessage), completedAt: new Date() },
+  });
+  return count === 1;
+};
+
 // Schedules
 
 export const createSchedule = (
