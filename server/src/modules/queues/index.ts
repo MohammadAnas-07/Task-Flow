@@ -64,10 +64,14 @@ export const withTimeout = <T>(promise: Promise<T>, ms: number, message: string)
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 };
 
+// Redis key prefix for every queue and worker. Unset in production (BullMQ default "bull"); tests set a
+// unique one per file so parallel test files never take or obliterate each other's jobs.
+const prefix = (): string | undefined => process.env.QUEUE_PREFIX || undefined;
+
 export const getQueue = (name: string): Queue => {
   let queue = queues.get(name);
   if (!queue) {
-    queue = new Queue(name, { connection: sharedConnection(), defaultJobOptions });
+    queue = new Queue(name, { connection: sharedConnection(), defaultJobOptions, prefix: prefix() });
     queue.on('error', (err) => logger.warn({ err, queue: name }, 'Queue error'));
     queues.set(name, queue);
   }
@@ -91,6 +95,7 @@ export const createWorker = (name: string, processor: Processor, timeoutMs = JOB
   const worker = new Worker(name, (job, token) => withTimeout(processor(job, token), timeoutMs, `Job timed out after ${timeoutMs}ms`), {
     connection: connect('worker'),
     concurrency: 2,
+    prefix: prefix(),
   });
   worker.on('error', (err) => logger.warn({ err, queue: name }, 'Worker error'));
   worker.on('failed', (job, err) => {
