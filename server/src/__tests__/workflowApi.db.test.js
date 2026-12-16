@@ -176,6 +176,13 @@ describeDbRedis('workflow API', () => {
       }
     });
 
+    it('a write without the allowed Origin is refused before authz', async () => {
+      const res = await request(app).post(`/api/projects/${projectA.id}/workflows`)
+        .set('Cookie', `token=${signToken(users.owner)}`).set('Origin', 'https://evil.example').send({ name: 'x' });
+      expect(res.status).toBe(403);
+      expect(await prisma.workflow.count({ where: { projectId: projectA.id, name: 'x' } })).toBe(0);
+    });
+
     it('a MEMBER can read every resource but write none', async () => {
       for (const [method, path, body] of routes(wfA.id, runA.id)) {
         const res = await call('member', method, `/${projectA.id}${path}`, body);
