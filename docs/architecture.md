@@ -22,7 +22,8 @@ Task Flow follows a modern, decoupled client-server architecture:
 - **Routing:** React Router v6
 - **Real-Time / Collab:** Socket.io-client, Yjs (CRDT for collaborative editing and live presence awareness)
 - **Styling:** Tailwind CSS v3, Framer Motion (for micro-animations)
-- **State/Fetching:** React Context API (`AuthContext`, `SocketContext`), Axios
+- **State/Fetching:** Axios plus TanStack Query for server state; React Context for global state; component state for the rest (see "Client state split" below).
+- **Bundling:** each route is its own chunk (`React.lazy`); `TaskModal` (Yjs), export/integration/profile modals, Analytics (recharts) and Sentry load on demand. No production source maps.
 - **Deployment:** Vercel
 
 ### Server (Backend)
@@ -39,6 +40,12 @@ Task Flow follows a modern, decoupled client-server architecture:
 - **ORM:** Prisma Client (for type-safe database queries and schema migrations)
 
 ---
+
+### Client state split
+- **Server state: TanStack Query** (`client/src/lib/queryClient.js`). Keys come from `client/src/lib/queryKeys.js` (`['projects']`, `['projects', id]`, `['projects', id, 'tasks', params]`, `['notifications']`); query functions live in `client/src/api/queries.js`. Migrated so far: projects list, project detail and its tasks, notifications. Other screens still fetch with Axios inside the component and move over gradually.
+- **Socket events update the cache.** `task_created/updated/deleted` apply pure helpers from `client/src/lib/listCache.js` to every cached task list of the project with `setQueriesData`; notification events prepend to `['notifications']`. Mutations update the cache the same way or invalidate the key.
+- **Global state: React Context only** (`AuthContext` user, `SocketContext` socket). The cache is cleared on login, signup and logout. Zustand arrives only with the workflow editor (Chunk 14).
+- **Local state:** UI-only state (modals, filters, form fields) stays in the component that uses it.
 
 ## 3. Data Flow & Communication
 

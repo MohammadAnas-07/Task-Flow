@@ -2,7 +2,16 @@
 
 Update at the end of every chunk. Newest first.
 
-## Current state (2026-12-16, after Chunk 12, merged as PR #43)
+## Current state (2026-12-16, Chunk 13 in progress on `chunk-13-client-foundation`)
+- Client: route-level `React.lazy` + one Suspense fallback (loaders in Chunk 27). TaskModal (Yjs), Export, Integrations, Profile/Settings modals load lazily; Analytics (recharts) is its own route chunk. Main JS 1,302.41 kB (gzip 394.17) -> 529.87 kB (gzip 171.87).
+- Sentry client is a lazy chunk, loaded only when `VITE_SENTRY_DSN` is set; errors before it loads are not reported. `vite:preloadError` reloads the page once (10 s guard) so tabs open across a deploy pick up the new chunks.
+- TanStack Query v5 (`@tanstack/react-query`): `lib/queryClient.js` (retry off, no refetch on focus), `lib/queryKeys.js`, `api/queries.js`, `lib/listCache.js`. Migrated: projects list (also AI assistant), project detail + tasks, notifications. `AuthContext` clears the cache on login, signup and logout (a 401 redirect reloads the page). State split documented in `docs/architecture.md`.
+- `build.sourcemap: false` explicit; no `.map` in `dist`. Sentry traces stay minified.
+- Fonts: Tailwind stacks are Inter; `index.html` loads Inter once, weights 400-700, `display=swap`. Former weight-300 tokens (`lead-airy`, `button-large`) now 400.
+- Removed `clsx`, `tailwind-merge`. Client lint 0 warnings. Client `npm test` runs `scrub.test.js` and `listCache.test.js`.
+- Flaky `execution.db` "cancels between steps": cause was cross-file job pickup. Jest runs files in parallel against one Redis; `workflowTriggers.db.test.js` also runs an `EXECUTION_QUEUE` worker (without the test's mocks) and obliterates the queue in `afterAll`. Fix: `QUEUE_PREFIX` env (BullMQ `prefix`, unset in prod = default `bull`), set to a random value per test file in `jest.setup.js`. Before: 10/10 paired runs had failures; after: 20/20 green, full suite 421/421.
+
+## Previous state (after Chunk 12, merged as PR #43)
 - Prod migrated 2026-12-16 by the owner: `3_workflow_api` applied with `migrate deploy` on production Neon, direct URL, `migrate status` up to date, before PR #43 merged. Next migrations follow the same order: backup branch, migrate on prod, then merge.
 - Chunk 12 (E1.12): workflow + run HTTP API in `server/src/modules/workflowApi/routes.ts`, mounted at `/api/projects/:projectId` (BLUEPRINT 9.1/9.2 paths nest under the project so `requireRole` scopes them). Reads: member. Writes (create, draft PUT, publish, activate, deactivate, test, retry, cancel): owner/ADMIN. Every lookup is `{ id, projectId }`, so foreign ids give 404. Zod on params/query/body. Explicit serializers: never `run.context`, never integration rows; step summaries are already redacted.
 - Migration `3_workflow_api` (additive): `Workflow.draft` JSONB (256 KB CHECK, API caps 64 KB), `WorkflowRun.retryOfId`, `ActivityType` += `WORKFLOW_PUBLISHED/ACTIVATED/DEACTIVATED`. Applied on prod (see above).
@@ -187,6 +196,13 @@ Update at the end of every chunk. Newest first.
 - Security fixes and CI come before infra (Chunks 1–5), then BLUEPRINT order.
 - Lint is added in Chunk 2, not Chunk 0 (it changes package.json).
 
+## Pending follow-ups
+- Before the Chunk 14 editor: workflow draft save becomes lenient. Draft PUT runs only safety/size checks, returns the full validation result as warnings, and stays strict only on publish.
+- Before the Chunk 15 UI: retry resumes from the failed step and does not rerun steps that succeeded.
+- Chunk 38: indexes on existing hot FK columns via `CREATE INDEX CONCURRENTLY` (by hand on prod, then a migration marked applied). See the E1.3 open question.
+- Custom domain / cross-site cookie: client (Vercel) and API (Render) are on different sites; decide the custom domain and the cookie setup.
+- Server Sentry: confirm a server event arrives on the first real 500 in production.
+
 ## Open questions (owner)
 - E1.3 gap: which chunk adds indexes on existing hot FK columns (`Task.projectId`, `Task.assigneeId`, `Comment.taskId`, `Notification.userId`, `Activity.projectId`)? Needs `CREATE INDEX CONCURRENTLY` by hand on prod, then a migration marked applied.
 - D1/D2/D3/D10: legal name, address, contact email, registration number. Any countries besides India?
@@ -195,6 +211,7 @@ Update at the end of every chunk. Newest first.
 - Cross-site auth cookie (deferred by owner, 2026-12-15). The client is on `vercel.app` and the API on `onrender.com`, so the auth cookie must be `SameSite=None`. Browsers that block third-party cookies drop it: Incognito, Safari, Firefox strict mode. Login then fails or the session does not persist. Fix: a custom domain with `app.` and `api.` on the same registrable domain, then set the cookie to `SameSite=Lax`. The same move also removes the Chrome Safe Browsing warning on `onrender.com`.
 
 ## Gotchas
+- Local DB tests reuse one Redis: rate-limit counters from earlier runs make later runs fail with 429 (health, CSRF, OAuth, login tests). Run `redis-cli FLUSHALL` on the local Docker Redis between suite runs. CI gets a fresh Redis each job.
 - Tests get env from `server/jest.setup.js`; modules that validate env at load need it.
 - Export files are served only through `GET /api/exports/download/:fileName`, from the `ExportFile` table; nothing is written to disk.
 - Keep-alive pings `/api/health` on Render every 14 minutes; the health route does not check the DB.
