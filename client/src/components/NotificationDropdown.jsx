@@ -1,8 +1,14 @@
-import { useState, useEffect, useRef, useContext } from 'react';
+import { useState, useEffect, useRef, useContext, useCallback } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Bell, CheckCircle2, Clock, Inbox, CheckSquare, Users, MessageSquare, Download, X } from 'lucide-react';
 import api from '../api/axios';
 import { SocketContext } from '../context/SocketContext';
+import { fetchNotifications } from '../api/queries';
+import { queryKeys } from '../lib/queryKeys';
+import { unreadCount as countUnread, markRead, markAllRead, removeNotification } from '../lib/listCache';
+
+const EMPTY_LIST = [];
 
 const iconMap = {
   TASK_ASSIGNED: CheckSquare,
@@ -16,24 +22,26 @@ const iconMap = {
 
 export default function NotificationDropdown() {
   const [isOpen, setIsOpen] = useState(false);
-  const [notifications, setNotifications] = useState([]);
-  const [unreadCount, setUnreadCount] = useState(0);
   const dropdownRef = useRef(null);
   const { socket } = useContext(SocketContext);
+  const queryClient = useQueryClient();
 
-  const fetchNotifs = async () => {
-    try {
-      const { data } = await api.get('/api/notifications');
-      setNotifications(data.notifications || []);
-      setUnreadCount((data.notifications || []).filter((n) => !n.isRead).length);
-    } catch (err) {
-      console.error('Failed to load notifications');
-    }
-  };
+  const { data: notifications = EMPTY_LIST, error } = useQuery({
+    queryKey: queryKeys.notifications(),
+    queryFn: fetchNotifications,
+  });
+  const unreadCount = countUnread(notifications);
 
   useEffect(() => {
-    fetchNotifs();
+    if (error) console.error('Failed to load notifications');
+  }, [error]);
 
+  const setNotifications = useCallback(
+    (fn) => queryClient.setQueryData(queryKeys.notifications(), (prev) => fn(prev ?? [])),
+    [queryClient]
+  );
+
+  useEffect(() => {
     const handleClickOutside = (event) => {
       if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
         setIsOpen(false);
@@ -50,9 +58,8 @@ export default function NotificationDropdown() {
     const handleNewNotif = (data) => {
       if (data.notification) {
         setNotifications((prev) => [data.notification, ...prev]);
-        setUnreadCount((prev) => prev + 1);
       } else {
-        fetchNotifs();
+        queryClient.invalidateQueries({ queryKey: queryKeys.notifications() });
       }
     };
 
@@ -69,15 +76,12 @@ export default function NotificationDropdown() {
       socket.off('due_date_approaching', handleNewNotif);
       socket.off('export_ready', handleNewNotif);
     };
-  }, [socket]);
+  }, [socket, setNotifications, queryClient]);
 
   const handleMarkAsRead = async (id) => {
     try {
       await api.put(`/api/notifications/${id}/read`);
-      setNotifications((prev) =>
-        prev.map((n) => (n.id === id ? { ...n, isRead: true } : n))
-      );
-      setUnreadCount((prev) => Math.max(0, prev - 1));
+      setNotifications((prev) => markRead(prev, id));
     } catch (err) {
       console.error(err);
     }
@@ -86,8 +90,7 @@ export default function NotificationDropdown() {
   const handleMarkAllRead = async () => {
     try {
       await api.put('/api/notifications/mark-all-read');
-      setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
-      setUnreadCount(0);
+      setNotifications(markAllRead);
     } catch (err) {
       console.error(err);
     }
@@ -96,13 +99,7 @@ export default function NotificationDropdown() {
   const handleDelete = async (id) => {
     try {
       await api.delete(`/api/notifications/${id}`);
-      setNotifications((prev) => {
-        const target = prev.find((n) => n.id === id);
-        if (target && !target.isRead) {
-          setUnreadCount((count) => Math.max(0, count - 1));
-        }
-        return prev.filter((n) => n.id !== id);
-      });
+      setNotifications((prev) => removeNotification(prev, id));
     } catch (err) {
       console.error(err);
     }

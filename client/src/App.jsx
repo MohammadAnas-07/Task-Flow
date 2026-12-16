@@ -1,21 +1,34 @@
-import { createBrowserRouter, RouterProvider, Navigate } from 'react-router-dom';
+import { lazy, Suspense } from 'react';
+import { createBrowserRouter, RouterProvider } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider } from './context/AuthContext';
 import { SocketProvider } from './context/SocketContext';
+import { queryClient } from './lib/queryClient';
 import ProtectedRoute from './components/ProtectedRoute';
 import AppLayout from './layouts/AppLayout';
-import Login from './pages/Login';
-import Signup from './pages/Signup';
-import Dashboard from './pages/Dashboard';
-import Projects from './pages/Projects';
-import ProjectDetail from './pages/ProjectDetail';
-import CreateProject from './pages/CreateProject';
-import NotFound from './pages/NotFound';
-import MyTasks from './pages/MyTasks';
-import AiMeetingAssistant from './pages/AiMeetingAssistant';
-import Analytics from './pages/Analytics';
-import Subscription from './pages/Subscription';
-import Landing from './pages/Landing';
+import LoadingSpinner from './components/LoadingSpinner';
+
+// Route-level code splitting: each page is its own chunk, fetched on first visit.
+const Login = lazy(() => import('./pages/Login'));
+const Signup = lazy(() => import('./pages/Signup'));
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const Projects = lazy(() => import('./pages/Projects'));
+const ProjectDetail = lazy(() => import('./pages/ProjectDetail'));
+const CreateProject = lazy(() => import('./pages/CreateProject'));
+const NotFound = lazy(() => import('./pages/NotFound'));
+const MyTasks = lazy(() => import('./pages/MyTasks'));
+const AiMeetingAssistant = lazy(() => import('./pages/AiMeetingAssistant'));
+const Analytics = lazy(() => import('./pages/Analytics'));
+const Subscription = lazy(() => import('./pages/Subscription'));
+const Landing = lazy(() => import('./pages/Landing'));
+
+// Simple fallback; real loaders come in Chunk 27.
+const PageFallback = () => (
+  <div className="flex items-center justify-center min-h-[60vh]">
+    <LoadingSpinner size="lg" />
+  </div>
+);
 
 const router = createBrowserRouter([
   {
@@ -79,28 +92,32 @@ const router = createBrowserRouter([
 
 export default function App() {
   return (
-    <AuthProvider>
-      <SocketProvider>
-        <RouterProvider router={router} />
-        <Toaster
-          position="top-right"
-          toastOptions={{
-            style: {
-              background: '#1e293b',
-              color: '#f1f5f9',
-              border: '1px solid #334155',
-              borderRadius: '12px',
-              fontSize: '14px',
-            },
-            success: {
-              iconTheme: { primary: '#22c55e', secondary: '#f1f5f9' },
-            },
-            error: {
-              iconTheme: { primary: '#ef4444', secondary: '#f1f5f9' },
-            },
-          }}
-        />
-      </SocketProvider>
-    </AuthProvider>
+    <QueryClientProvider client={queryClient}>
+      <AuthProvider>
+        <SocketProvider>
+          <Suspense fallback={<PageFallback />}>
+            <RouterProvider router={router} />
+          </Suspense>
+          <Toaster
+            position="top-right"
+            toastOptions={{
+              style: {
+                background: '#1e293b',
+                color: '#f1f5f9',
+                border: '1px solid #334155',
+                borderRadius: '12px',
+                fontSize: '14px',
+              },
+              success: {
+                iconTheme: { primary: '#22c55e', secondary: '#f1f5f9' },
+              },
+              error: {
+                iconTheme: { primary: '#ef4444', secondary: '#f1f5f9' },
+              },
+            }}
+          />
+        </SocketProvider>
+      </AuthProvider>
+    </QueryClientProvider>
   );
 }

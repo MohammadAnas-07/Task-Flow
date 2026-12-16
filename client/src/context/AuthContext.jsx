@@ -1,4 +1,5 @@
 import { createContext, useState, useEffect } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import api from '../api/axios';
 import toast from 'react-hot-toast';
 
@@ -7,6 +8,14 @@ export const AuthContext = createContext(null);
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const queryClient = useQueryClient();
+
+  // Cached server data belongs to one user: drop it before the signed-in user changes.
+  // (A 401 redirect reloads the page, which empties the cache too.)
+  const switchUser = (next) => {
+    queryClient.clear();
+    setUser(next);
+  };
 
   // Check if user is logged in on mount (restore session from cookie)
   useEffect(() => {
@@ -37,13 +46,13 @@ export function AuthProvider({ children }) {
 
   const login = async (email, password) => {
     const { data } = await api.post('/api/auth/login', { email, password });
-    setUser(data.user);
+    switchUser(data.user);
     return data.user;
   };
 
   const signup = async (name, email, password) => {
     const { data } = await api.post('/api/auth/signup', { name, email, password });
-    setUser(data.user);
+    switchUser(data.user);
     return data.user;
   };
 
@@ -55,7 +64,7 @@ export function AuthProvider({ children }) {
 
   const logout = async () => {
     await api.post('/api/auth/logout');
-    setUser(null);
+    switchUser(null);
   };
 
   return (

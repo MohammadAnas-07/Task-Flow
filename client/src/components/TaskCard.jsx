@@ -1,8 +1,9 @@
+import { memo } from 'react';
 import { Calendar, Tag, MessageSquare } from 'lucide-react';
 import StatusBadge from './StatusBadge';
 import { motion } from 'framer-motion';
 
-export default function TaskCard({ task, onClick, onEdit, onDelete, isAdmin }) {
+function TaskCard({ task, onClick, onEdit, onDelete, isAdmin }) {
   const isOverdue =
     task.dueDate &&
     task.status !== 'DONE' &&
@@ -103,3 +104,6 @@ export default function TaskCard({ task, onClick, onEdit, onDelete, isAdmin }) {
     </motion.div>
   );
 }
+
+// Re-renders only when its task or handlers change (callers pass stable handlers).
+export default memo(TaskCard);

@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { motion, AnimatePresence } from 'framer-motion';
-import { Search, FolderKanban, CheckSquare, User, Loader2 } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { Search, FolderKanban, CheckSquare, Loader2 } from 'lucide-react';
 import api from '../api/axios';
 
 export default function GlobalSearchModal() {

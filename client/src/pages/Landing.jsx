@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { 
   CheckSquare, Flag, Clock, Activity, RefreshCcw, Shield, 
-  ChevronRight, ArrowRight, BrainCircuit, TrendingUp, BarChart3, Target, Sparkles
+  ArrowRight, BrainCircuit, TrendingUp, BarChart3, Target, Sparkles
 } from 'lucide-react';
 import FAQSection from '../components/FAQSection';
 

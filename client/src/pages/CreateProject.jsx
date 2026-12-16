@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
+import { queryKeys } from '../lib/queryKeys';
 import { FolderPlus, ArrowLeft } from 'lucide-react';
 import api from '../api/axios';
 import toast from 'react-hot-toast';
@@ -11,6 +13,7 @@ export default function CreateProject() {
   const [description, setDescription] = useState('');
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -18,6 +21,7 @@ export default function CreateProject() {
     try {
       const { data } = await api.post('/api/projects', { name, description });
       toast.success('Project created successfully!');
+      queryClient.invalidateQueries({ queryKey: queryKeys.projects() });
       navigate(`/projects/${data.project.id}`);
     } catch (err) {
       const message = err.response?.data?.error || 'Failed to create project';

@@ -1,4 +1,4 @@
-import React from 'react';
+import { memo } from 'react';
 import { Droppable, Draggable } from '@hello-pangea/dnd';
 import TaskCard from './TaskCard';
 import { ListTodo, Clock, CheckCircle2 } from 'lucide-react';
@@ -9,7 +9,7 @@ const COLUMNS = [
   { id: 'DONE', label: 'Done', icon: CheckCircle2, colorClass: 'text-green-400', bgClass: 'bg-green-500/10' },
 ];
 
-export default function KanbanBoard({ tasks, isAdmin, onEdit, onDelete }) {
+function KanbanBoard({ tasks, isAdmin, onEdit, onDelete }) {
   return (
     <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-start">
       {COLUMNS.map((column) => {
@@ -78,3 +78,5 @@ export default function KanbanBoard({ tasks, isAdmin, onEdit, onDelete }) {
     </div>
   );
 }
+
+export default memo(KanbanBoard);

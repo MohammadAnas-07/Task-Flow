@@ -1,29 +1,18 @@
-import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import { FolderOpen, Plus, Users, CheckSquare, AlertCircle, ChevronRight, Layers } from 'lucide-react';
-import api from '../api/axios';
+import { fetchProjects } from '../api/queries';
 import LoadingSpinner from '../components/LoadingSpinner';
 import EmptyState from '../components/EmptyState';
 import { motion } from 'framer-motion';
+import { queryKeys } from '../lib/queryKeys';
 
 export default function Projects() {
-  const [projects, setProjects] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-
-  useEffect(() => {
-    const fetchProjects = async () => {
-      try {
-        const { data } = await api.get('/api/projects');
-        setProjects(data.projects);
-      } catch (err) {
-        setError(err.response?.data?.error || 'Failed to load projects');
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchProjects();
-  }, []);
+  const { data: projects = [], isPending: loading, error: queryError } = useQuery({
+    queryKey: queryKeys.projects(),
+    queryFn: fetchProjects,
+  });
+  const error = queryError && (queryError.response?.data?.error || 'Failed to load projects');
 
   if (loading) {
     return (

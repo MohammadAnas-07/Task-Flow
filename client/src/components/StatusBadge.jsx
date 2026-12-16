@@ -1,4 +1,4 @@
-import { CheckCircle2, Circle, AlertCircle, ArrowUpCircle, ArrowRightCircle, ArrowDownCircle } from 'lucide-react';
+import { CheckCircle2, Circle, ArrowUpCircle, ArrowRightCircle, ArrowDownCircle } from 'lucide-react';
 
 const STATUS_CONFIG = {
   TODO: {

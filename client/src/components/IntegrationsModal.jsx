@@ -1,29 +1,26 @@
-import { useState, useEffect } from 'react';
-import { X, Slack, Calendar, Check, Trash2, Shield, Settings2, ExternalLink } from 'lucide-react';
+import { useState, useEffect, useCallback } from 'react';
+import { X, Slack, Calendar, Check, Shield, Settings2, ExternalLink } from 'lucide-react';
 import api from '../api/axios';
 import toast from 'react-hot-toast';
 
 export default function IntegrationsModal({ isOpen, onClose, projectId }) {
   const [integrations, setIntegrations] = useState([]);
-  const [loading, setLoading] = useState(true);
 
-  const fetchIntegrations = async () => {
+  const fetchIntegrations = useCallback(async () => {
     if (!projectId) return;
     try {
       const { data } = await api.get(`/api/integrations/projects/${projectId}`);
       setIntegrations(data.integrations || []);
     } catch (err) {
       console.error('Failed to load integrations:', err);
-    } finally {
-      setLoading(false);
     }
-  };
+  }, [projectId]);
 
   useEffect(() => {
     if (isOpen) {
       fetchIntegrations();
     }
-  }, [isOpen, projectId]);
+  }, [isOpen, fetchIntegrations]);
 
   const handleConnectSlack = async () => {
     try {

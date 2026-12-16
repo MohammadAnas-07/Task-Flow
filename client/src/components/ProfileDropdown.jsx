@@ -1,11 +1,13 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, lazy, Suspense } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useAuth } from '../hooks/useAuth';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { User, Settings, CreditCard, LogOut, ChevronDown } from 'lucide-react';
-import ProfileModal from './ProfileModal';
-import AccountSettingsModal from './AccountSettingsModal';
+
+// Split out of the main bundle (ProfileModal pulls in date-fns); fetched after first paint.
+const ProfileModal = lazy(() => import('./ProfileModal'));
+const AccountSettingsModal = lazy(() => import('./AccountSettingsModal'));
 
 export default function ProfileDropdown() {
   const { user, logout } = useAuth();
@@ -103,16 +105,10 @@ export default function ProfileDropdown() {
         )}
       </AnimatePresence>
 
-      <ProfileModal 
-        isOpen={isProfileModalOpen} 
-        onClose={() => setIsProfileModalOpen(false)} 
-        user={user} 
-      />
-
-      <AccountSettingsModal
-        isOpen={isSettingsModalOpen}
-        onClose={() => setIsSettingsModalOpen(false)}
-      />
+      <Suspense fallback={null}>
+        <ProfileModal isOpen={isProfileModalOpen} onClose={() => setIsProfileModalOpen(false)} user={user} />
+        <AccountSettingsModal isOpen={isSettingsModalOpen} onClose={() => setIsSettingsModalOpen(false)} />
+      </Suspense>
     </div>
     </>
   );
