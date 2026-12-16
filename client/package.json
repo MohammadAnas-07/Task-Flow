@@ -7,13 +7,14 @@
     "build": "vite build",
     "preview": "vite preview",
     "lint": "eslint .",
-    "test": "node --test src/lib/scrub.test.js"
+    "test": "node --test src/lib/scrub.test.js src/lib/listCache.test.js",
+    "check:dist": "node scripts/check-dist.mjs"
   },
   "dependencies": {
     "@hello-pangea/dnd": "^18.0.1",
     "@sentry/react": "^11.27.0",
+    "@tanstack/react-query": "^5.108.7",
     "axios": "^1.6.2",
-    "clsx": "^2.1.1",
     "date-fns": "^4.4.0",
     "framer-motion": "^12.40.0",
     "lucide-react": "^0.294.0",
@@ -23,7 +24,6 @@
     "react-router-dom": "^6.20.1",
     "recharts": "^3.8.1",
     "socket.io-client": "^4.8.3",
-    "tailwind-merge": "^3.6.0",
     "yjs": "^13.6.31"
   },
   "devDependencies": {

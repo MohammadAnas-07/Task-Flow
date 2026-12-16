@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback, lazy, Suspense } from 'react';
 import {
   CheckSquare,
   AlertCircle,
@@ -8,13 +8,15 @@ import {
 } from 'lucide-react';
 import api from '../api/axios';
 import TaskCard from '../components/TaskCard';
-import TaskModal from '../components/TaskModal';
 import LoadingSpinner from '../components/LoadingSpinner';
 import KanbanBoard from '../components/KanbanBoard';
 import EmptyState from '../components/EmptyState';
 import toast from 'react-hot-toast';
 import { motion } from 'framer-motion';
 import { DragDropContext } from '@hello-pangea/dnd';
+
+// Loads only when a task is opened: TaskModal pulls in Yjs.
+const TaskModal = lazy(() => import('../components/TaskModal'));
 
 const STATUS_FILTERS = [
   { value: '', label: 'All Tasks' },
@@ -64,7 +66,8 @@ export default function MyTasks() {
     }
   };
 
-  const handleDeleteTask = async (task) => {
+  // Stable handlers so memoized TaskCards skip re-rendering when unrelated page state changes.
+  const handleDeleteTask = useCallback(async (task) => {
     if (!window.confirm(`Delete task "${task.title}"?`)) return;
     try {
       await api.delete(`/api/projects/${task.projectId}/tasks/${task.id}`);
@@ -73,12 +76,12 @@ export default function MyTasks() {
     } catch (err) {
       toast.error(err.response?.data?.error || 'Failed to delete task');
     }
-  };
+  }, []);
 
-  const handleEditTask = (task) => {
+  const handleEditTask = useCallback((task) => {
     setEditingTask(task);
     setTaskModalOpen(true);
-  };
+  }, []);
 
   const handleDragEnd = async (result) => {
     const { destination, source, draggableId } = result;
@@ -226,6 +229,7 @@ export default function MyTasks() {
 
       {/* Task Modal */}
       {editingTask && (
+        <Suspense fallback={null}>
         <TaskModal
           isOpen={taskModalOpen}
           onClose={() => { setTaskModalOpen(false); setEditingTask(null); }}
@@ -234,6 +238,7 @@ export default function MyTasks() {
           members={[{ user: editingTask.assignee, role: 'MEMBER' }]} // Minimal mock for members if needed
           task={editingTask}
         />
+        </Suspense>
       )}
     </motion.div>
   );

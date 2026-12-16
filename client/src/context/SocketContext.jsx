@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, useRef } from 'react';
+import { createContext, useContext, useEffect, useState, useRef, useCallback, useMemo } from 'react';
 import { io } from 'socket.io-client';
 import { AuthContext } from './AuthContext';
 import toast from 'react-hot-toast';
@@ -104,41 +104,38 @@ export const SocketProvider = ({ children }) => {
     };
   }, [user]);
 
-  const joinProject = (projectId) => {
+  const joinProject = useCallback((projectId) => {
     if (socketRef.current && projectId) {
       socketRef.current.emit('join_project', projectId);
     }
-  };
+  }, []);
 
-  const leaveProject = (projectId) => {
+  const leaveProject = useCallback((projectId) => {
     if (socketRef.current && projectId) {
       socketRef.current.emit('leave_project', projectId);
     }
-  };
+  }, []);
 
-  const joinTask = (taskId) => {
+  const joinTask = useCallback((taskId) => {
     if (socketRef.current && taskId) {
       socketRef.current.emit('join_task', taskId);
     }
-  };
+  }, []);
 
-  const leaveTask = (taskId) => {
+  const leaveTask = useCallback((taskId) => {
     if (socketRef.current && taskId) {
       socketRef.current.emit('leave_task', taskId);
     }
-  };
+  }, []);
+
+  // Stable value: consumers re-render only when the socket or its connection state changes.
+  const value = useMemo(
+    () => ({ socket, isConnected, joinProject, leaveProject, joinTask, leaveTask }),
+    [socket, isConnected, joinProject, leaveProject, joinTask, leaveTask]
+  );
 
   return (
-    <SocketContext.Provider
-      value={{
-        socket,
-        isConnected,
-        joinProject,
-        leaveProject,
-        joinTask,
-        leaveTask,
-      }}
-    >
+    <SocketContext.Provider value={value}>
       {children}
     </SocketContext.Provider>
   );

@@ -2,9 +2,21 @@
 
 Update at the end of every chunk. Newest first.
 
-## Current state (2026-12-16, after Chunk 12, PR draft, not merged)
+## Current state (2026-12-16, Chunk 13 in progress on `chunk-13-client-foundation`)
+- Client: route-level `React.lazy` + one Suspense fallback (loaders in Chunk 27). TaskModal (Yjs), Export, Integrations, Profile/Settings modals load lazily; Analytics (recharts) is its own route chunk. Main JS 1,302.41 kB (gzip 394.17) -> 529.94 kB (gzip 171.87).
+- Sentry client is a lazy chunk, loaded only when `VITE_SENTRY_DSN` is set; errors before it loads are not reported. `vite:preloadError` reloads the page once (10 s guard) so tabs open across a deploy pick up the new chunks.
+- TanStack Query v5 (`@tanstack/react-query`): `lib/queryClient.js` (retry off, no refetch on focus), `lib/queryKeys.js`, `api/queries.js`, `lib/listCache.js`. Migrated: projects list (also AI assistant), project detail + tasks, notifications. `AuthContext` clears the cache on login, signup and logout (a 401 redirect reloads the page). State split documented in `docs/architecture.md`.
+- `build.sourcemap: false` explicit; no `.map` in `dist`. Sentry traces stay minified. CI runs `npm run check:dist` after the client build (no maps, >= 10 JS chunks, main chunk <= 600 kB, minified).
+- Lazy pages suspend inside `AppLayout` (sidebar/navbar stay); the outer Suspense in `App.jsx` covers Landing, Login, Signup and NotFound.
+- `QUEUE_PREFIX` falls back to `'bull'` explicitly, so production keys are unchanged.
+- Fonts: Tailwind stacks are Inter; `index.html` loads Inter once, weights 400-700, `display=swap`. Former weight-300 tokens (`lead-airy`, `button-large`) now 400.
+- Removed `clsx`, `tailwind-merge`. Client lint 0 warnings. Client `npm test` runs `scrub.test.js` and `listCache.test.js`.
+- Flaky `execution.db` "cancels between steps": cause was cross-file job pickup. Jest runs files in parallel against one Redis; `workflowTriggers.db.test.js` also runs an `EXECUTION_QUEUE` worker (without the test's mocks) and obliterates the queue in `afterAll`. Fix: `QUEUE_PREFIX` env (BullMQ `prefix`, unset in prod = default `bull`), set to a random value per test file in `jest.setup.js`. Before: 10/10 paired runs had failures; after: 20/20 green, full suite 421/421.
+
+## Previous state (after Chunk 12, merged as PR #43)
+- Prod migrated 2026-12-16 by the owner: `3_workflow_api` applied with `migrate deploy` on production Neon, direct URL, `migrate status` up to date, before PR #43 merged. Next migrations follow the same order: backup branch, migrate on prod, then merge.
 - Chunk 12 (E1.12): workflow + run HTTP API in `server/src/modules/workflowApi/routes.ts`, mounted at `/api/projects/:projectId` (BLUEPRINT 9.1/9.2 paths nest under the project so `requireRole` scopes them). Reads: member. Writes (create, draft PUT, publish, activate, deactivate, test, retry, cancel): owner/ADMIN. Every lookup is `{ id, projectId }`, so foreign ids give 404. Zod on params/query/body. Explicit serializers: never `run.context`, never integration rows; step summaries are already redacted.
-- Migration `3_workflow_api` (additive): `Workflow.draft` JSONB (256 KB CHECK, API caps 64 KB), `WorkflowRun.retryOfId`, `ActivityType` += `WORKFLOW_PUBLISHED/ACTIVATED/DEACTIVATED`. Prod must run `migrate deploy` before this code deploys.
+- Migration `3_workflow_api` (additive): `Workflow.draft` JSONB (256 KB CHECK, API caps 64 KB), `WorkflowRun.retryOfId`, `ActivityType` += `WORKFLOW_PUBLISHED/ACTIVATED/DEACTIVATED`. Applied on prod (see above).
 - Draft PUT validates and rejects invalid definitions (literal brief). Open risk for the Chunk 13 editor: a half-built graph (unreachable nodes) cannot be saved.
 - Publish: `validateDefinition` with `maxRunDurationMs`, warnings returned; `publishVersion` (row-lock counter) gives distinct numbers under concurrency. Activate: needs a published version; every `integrationId` in it must be a connected SLACK integration of the project (`connectedSlackWhere`: webhook, or token + channel; nothing decrypted).
 - Quotas: 20 non-archived workflows, 10 ACTIVE per project (`WORKFLOW_API_LIMITS`), checked in a SERIALIZABLE transaction retried on P2034 (raw `FOR UPDATE` is lint-banned). Run limits still come from `startRun`.
@@ -13,7 +25,7 @@ Update at the end of every chunk. Newest first.
 - Retry: FAILED only, run must still have `context`; new run on the same pinned version, `retryOfId` set, idempotency key `retry:<runId>` (a second retry of the same run gets 409). A run with NEEDS_REVIEW steps needs `confirm: true` (409 `NEEDS_REVIEW_CONFIRM` otherwise); `depth` is carried over. The retry re-runs from the start, so steps that SUCCEEDED in the original (task create, Slack post) run again. Cancel: `requestCancel`, 409 when terminal.
 - Rate limits keyed by user after auth (`limits.workflowWrite/Publish/Test`). Tests: `workflowApi.db.test.js` (28, DB + Redis; filter, authz and simulator guards mutation-checked). Local full run: 30 suites / 420 tests (before the Origin test). Seen once on this branch: `execution.db` "cancels between steps" failed in a full run; passed on rerun; not yet proven pre-existing on main and OAuth tests on leftover `rl:*` keys.
 
-## Previous state (after Chunk 11 Part B)
+## Previous state (after Chunk 11 Part B, merged as PR #42)
 - Chunk 11 Part B (no new IDs, no migration): executors `action.task.create`, `action.task.update`, `action.slack.send_message` in `execution/executors.ts`; trigger wiring in `execution/triggered.ts`, called at the end of the TASK_CREATED/TASK_UPDATED outbox handlers. ACTIVE workflows of the event's project only, latest published version, `idempotencyKey = <eventId>:<workflowId>`. No workflow runs in production until a workflow is ACTIVE, and nothing can activate one before the Chunk 12 API.
 - Task actor (owner decision 2026-12-16): the workflow's `createdById` is the actor and `creatorId`. Each run re-checks that this user is still a project member (owner counts). If not, the step goes NEEDS_REVIEW, the run FAILED, and nothing is written. No system user. Activity details: `... via workflow "<name>"`. Membership only, not role: a MEMBER's workflow can update any task in the project (open risk).
 - Task writes: `services/task.service.js` `createTaskInTx`/`updateTaskInTx` (task + outbox event), shared by `task.controller.js` and the executors. The executor writes the task, the activity row and the event, then calls `runtime.completeStep(tx)` in the same transaction. `completeStep` flips the step SUCCEEDED only `where status = RUNNING`, otherwise it throws `StepNotRunningError` and rolls the write back.
@@ -25,7 +37,7 @@ Update at the end of every chunk. Newest first.
 - `validateDefinition(input, { maxRunDurationMs })` returns `warnings` on success. `DELAY_EXCEEDS_RUN_DURATION` fires when the longest delay path reaches the run limit. The engine calls it without the option. The Chunk 12 publish/validate API must pass `EXECUTION_LIMITS.maxRunDurationMs` and show the warnings.
 - Tests: `workflowTriggers.db.test.js` (12, DB + Redis; the Redis-down test goes through the real `checkPendingFlag` sweep and is mutation-checked). Covers: end to end (event, condition, mocked Slack), Slack escaping, duplicate event, timeout race (mutation-checked), cross-project task/integration, creator removed, loop + depth cap, project scoping, Redis down at write, and no secrets in summaries or logs. `workflowLogic.test.js` has +3 delay-warning tests. Local full run with DB + Redis: 29 suites / 393 tests. Real-Node smoke (`node src/worker.js` + seed script) ran a task.created -> task.create run to SUCCEEDED. Local gotcha: a second full run within 15 min fails auth tests on leftover `rl:*` Redis keys; delete them first.
 - Chunk 11 Part A (no new IDs): execution engine core in `server/src/modules/execution/` (`runState.ts`, `engine.ts`, `executors.ts`, `redact.ts`, `index.ts`).
-- Prod migrated 2026-12-16 by the owner on Neon branch host `ep-delicate-unit` (direct URL): prod had NO migration history and no workflow tables (the 2026-12-15 Chunk 9 note below was wrong). Diff showed only workflow CREATEs, so `migrate resolve --applied 0_init`, then `migrate deploy` applied `1_workflow_model` + `2_execution_engine`; `migrate status` up to date. Neon branch `backup-before-chunk11` (host `ep-sweet-bird`) is a pre-migration backup; leave it untouched. A Neon password was pasted in chat: owner to reset `neondb_owner` and update Render.
+- Prod migrated 2026-12-16 by the owner on production Neon, direct URL: prod had NO migration history and no workflow tables (the 2026-12-15 Chunk 9 note below was wrong). Diff showed only workflow CREATEs, so `migrate resolve --applied 0_init`, then `migrate deploy` applied `1_workflow_model` + `2_execution_engine`; `migrate status` up to date. A pre-migration Neon backup branch exists; leave it untouched. A Neon password was pasted in chat: owner to reset the database password and update Render.
 - Migration `2_execution_engine` (additive): `WorkflowRun.context` (Json, 64 KB CHECK), `depth`, `cancelRequested`, `resumeAt`, `updatedAt`, index `(projectId, createdAt)`. Prod must run `migrate deploy` before this code deploys (the Prisma client selects the new columns).
 - Statuses: run adds `QUEUED`; step adds `WAITING` and `NEEDS_REVIEW`. `runState.transition` is the only status writer: conditional `updateMany` on the allowed from-states, so a racing worker loses cleanly. `RUNNING -> RUNNING` is the per-step heartbeat (bumps `updatedAt`).
 - Engine: `startRun` = idempotent `createRun` (key = eventId + workflowId, set by the Part B caller) + limits check + QUEUED + enqueue. Redis down: run stays QUEUED, the hourly `workflow-run-recovery-hourly` sweep (at :07, `HOURLY_DB_PATTERN`) re-queues it. One BullMQ job per node on `workflow-execution`; each job reloads the run, its pinned `WorkflowVersion` and its step rows, re-runs `validateDefinition`, picks the next node (topological order, at least one active incoming edge, handle match for conditions) and runs it. Branches run one after another (`shortcut:` comment in `engine.ts`).
@@ -186,6 +198,13 @@ Update at the end of every chunk. Newest first.
 - Security fixes and CI come before infra (Chunks 1–5), then BLUEPRINT order.
 - Lint is added in Chunk 2, not Chunk 0 (it changes package.json).
 
+## Pending follow-ups
+- Before the Chunk 14 editor: workflow draft save becomes lenient. Draft PUT runs only safety/size checks, returns the full validation result as warnings, and stays strict only on publish.
+- Before the Chunk 15 UI: retry resumes from the failed step and does not rerun steps that succeeded.
+- Chunk 38: indexes on existing hot FK columns via `CREATE INDEX CONCURRENTLY` (by hand on prod, then a migration marked applied). See the E1.3 open question.
+- Custom domain / cross-site cookie: client (Vercel) and API (Render) are on different sites; decide the custom domain and the cookie setup.
+- Server Sentry: confirm a server event arrives on the first real 500 in production.
+
 ## Open questions (owner)
 - E1.3 gap: which chunk adds indexes on existing hot FK columns (`Task.projectId`, `Task.assigneeId`, `Comment.taskId`, `Notification.userId`, `Activity.projectId`)? Needs `CREATE INDEX CONCURRENTLY` by hand on prod, then a migration marked applied.
 - D1/D2/D3/D10: legal name, address, contact email, registration number. Any countries besides India?
@@ -194,6 +213,7 @@ Update at the end of every chunk. Newest first.
 - Cross-site auth cookie (deferred by owner, 2026-12-15). The client is on `vercel.app` and the API on `onrender.com`, so the auth cookie must be `SameSite=None`. Browsers that block third-party cookies drop it: Incognito, Safari, Firefox strict mode. Login then fails or the session does not persist. Fix: a custom domain with `app.` and `api.` on the same registrable domain, then set the cookie to `SameSite=Lax`. The same move also removes the Chrome Safe Browsing warning on `onrender.com`.
 
 ## Gotchas
+- Local DB tests reuse one Redis: rate-limit counters from earlier runs make later runs fail with 429 (health, CSRF, OAuth, login tests). Run `redis-cli FLUSHALL` on the local Docker Redis between suite runs. CI gets a fresh Redis each job.
 - Tests get env from `server/jest.setup.js`; modules that validate env at load need it.
 - Export files are served only through `GET /api/exports/download/:fileName`, from the `ExportFile` table; nothing is written to disk.
 - Keep-alive pings `/api/health` on Render every 14 minutes; the health route does not check the DB.

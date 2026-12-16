@@ -1,4 +1,4 @@
-import { useState, useEffect, useContext, useRef } from 'react';
+import { useState, useEffect, useContext, useRef, useCallback } from 'react';
 import { X, Calendar, User, Flag, FileText, Tag, MessageSquare, Send, Users, WifiOff } from 'lucide-react';
 import * as Y from 'yjs';
 import api from '../api/axios';
@@ -35,14 +35,14 @@ export default function TaskModal({ isOpen, onClose, onSuccess, projectId, membe
   const [isSubmittingComment, setIsSubmittingComment] = useState(false);
 
   // Load comments
-  const fetchComments = async (taskId) => {
+  const fetchComments = useCallback(async (taskId) => {
     try {
       const { data } = await api.get(`/api/projects/${projectId}/tasks/${taskId}/comments`);
       setComments(data.comments || []);
     } catch (err) {
       console.error('Failed to load comments:', err);
     }
-  };
+  }, [projectId]);
 
   // Populate form and setup Yjs collab / comments when modal opens
   useEffect(() => {
@@ -69,7 +69,7 @@ export default function TaskModal({ isOpen, onClose, onSuccess, projectId, membe
       });
       setComments([]);
     }
-  }, [task, isOpen]);
+  }, [task, isOpen, fetchComments]);
 
   // Setup Yjs CRDT Collaboration over Socket.io
   useEffect(() => {

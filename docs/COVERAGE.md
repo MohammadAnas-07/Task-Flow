@@ -143,7 +143,7 @@ The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
 | `B14` | Row-level security | NOT APPLICABLE now: owner decision 2026-12-14, no RLS; app-layer authz + attack tests. Re-check in Chunk 41 | Chunk 41 |
 | `B15` | Webhook signatures | TODO | Chunk 18 |
 | `B16` | SSRF checks | TODO | Chunk 19 |
-| `B17` | No exposed source maps | TODO | Chunk 13 |
+| `B17` | No exposed source maps | DONE. `client/vite.config.js` sets `build.sourcemap: false`; `npm run build` emits no `*.map` files; CI `npm run check:dist` (`client/scripts/check-dist.mjs`) fails on any map. Sentry stack traces stay minified (no private source map upload yet) | Chunk 13 |
 | `B18` | Default credentials | TODO | Chunk 40 |
 | `B18b` | Sensitive data out of logs | DONE: pino redact paths + whitelisting `err` serializer + `lib/scrub.js` (emails, bearer, JWT, Slack tokens, URL creds, OAuth query params); request logs show path only, no headers; ESLint `no-console: error` in server. Tested (`observability.test.js`) | Chunk 5 |
 | `B19` | Dependency audit | Partial: `npm audit --audit-level=high` in CI. Server 0 high/critical (audit fix + overrides for `effect`, `deepmerge-ts` under prisma). Client 2 high need majors (react-router-dom 7, vite 8); client audit step non-blocking until approved | Chunk 2 |
@@ -211,17 +211,17 @@ The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
 | `E1.6` | Cache expensive queries | TODO | Chunk 38 |
 | `E1.7` | Fix N+1 | TODO | Chunk 38 |
 | `E1.8` | Debounce inputs | TODO | Chunk 31 |
-| `E1.9` | Code splitting | TODO | Chunk 13 |
+| `E1.9` | Code splitting | DONE. Route-level `React.lazy` in `client/src/App.jsx`; main JS 1,302.41 kB (gzip 394.17) -> 529.94 kB (gzip 171.87), 42 chunks. CI `check:dist` fails under 10 JS chunks or a main chunk over 600 kB | Chunk 13 |
 | `E1.10` | CDN for static assets | TODO | Chunk 38 |
 | `E1.11` | Server-side caching | TODO | Chunk 38 |
 | `E1.12` | Pagination | DONE. Workflow and run lists use opaque cursors (`createdAt desc, id desc`), limit 1-100 (default 20), filters status / workflowId / date range on existing indexes. BLUEPRINT 9.1/9.2 routes nest under `/api/projects/:projectId` (`/workflows...`, `/runs...`). Tests: `workflowApi.db.test.js` | Chunk 12 |
 | `E1.13` | Lighthouse before/after | TODO | Chunk 38 |
 | `E1.14` | Compress API payloads | TODO | Chunk 38 |
-| `E1.15` | Remove re-renders | TODO | Chunk 13 |
-| `E1.16` | Minify JS/CSS | TODO. Vite minifies by default; confirm | Chunk 13 |
-| `E1.17` | Lazy-load images/routes | TODO | Chunk 13 |
-| `E1.18` | Defer non-critical scripts | TODO | Chunk 13 |
-| `E1.19` | Remove unused deps/code | TODO | Chunk 13 |
+| `E1.15` | Remove re-renders | Partial: `TaskCard` and `KanbanBoard` memoized with stable handlers (ProjectDetail, MyTasks); `SocketContext` value memoized; notification count derived. No profiler numbers yet (Chunk 38) | Chunk 13 |
+| `E1.16` | Minify JS/CSS | DONE. Vite production build minifies JS (esbuild) and CSS by default; noted in `client/vite.config.js`. CI `check:dist` fails if the main chunk is not minified | Chunk 13 |
+| `E1.17` | Lazy-load images/routes | DONE for routes and heavy components (TaskModal/Yjs, Export, Integrations, Profile/Settings modals, Analytics/recharts). The app has no content images (only the SVG logo) | Chunk 13 |
+| `E1.18` | Defer non-critical scripts | DONE. Sentry is a separate chunk loaded only when `VITE_SENTRY_DSN` is set; one Inter load (400-700, `display=swap`), font stack switched to Inter | Chunk 13 |
+| `E1.19` | Remove unused deps/code | DONE. depcheck: removed `clsx`, `tailwind-merge` (no imports); postcss/tailwind/autoprefixer are used by `postcss.config.js`. Client lint 22 warnings -> 0 | Chunk 13 |
 | `E1.20` | DB connection pooling | DONE: prod `DATABASE_URL` uses the Neon `-pooler` host with `connection_limit=10`; startup warns (never fails) in production on a Neon direct host (`config/env.js`, test `env.test.js`). Prisma CLI migration commands run by hand against the direct host. No `directUrl` in the schema: Prisma has no env fallback and every CLI command fails (P1012) without it | Chunk 9 |
 
 ### E2
@@ -338,13 +338,13 @@ The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
 | ID | Item | Status | Chunk |
 |---|---|---|---|
 | `K1` | Folder structure | TODO. Partial: `server/src/modules/` started (TypeScript, ESM): `queues/`, `exports/`, `workers.ts`. Older code stays in `controllers/ services/ routes/ lib/` until each area is touched. Tests: `queues*.test.js`, `exportQueue.redis.test.js` | Chunk 6 |
-| `K2` | Logic out of UI | TODO | Chunk 13 |
-| `K3` | Remove duplicate/dead code | TODO | Chunk 13 |
+| `K2` | Logic out of UI | Partial: cache list updates and task query params moved to pure helpers (`client/src/lib/listCache.js`, `queryKeys.js`). Tests: `listCache.test.js` | Chunk 13 |
+| `K3` | Remove duplicate/dead code | Partial: unused imports/vars/handlers removed from the client (lint 0 warnings), duplicate filter/sort defaults merged. Server lint still has 5 unused-var warnings | Chunk 13 |
 | `K4` | Naming convention | Partial: ESLint wired for server and client (lenient). Naming rule (`camelcase`) not enforced yet | Chunk 2 |
 | `K5` | Error handling everywhere | Partial: process `unhandledRejection` (log + report) and `uncaughtException` (log + report + graceful exit 1); unguarded awaits in socket/Yjs join handlers now caught; ESLint `no-empty: error` in server. Client `no-empty` still warn | Chunk 5 |
 | `K6` | Validated env config | DONE. `server/src/config/env.js` fails fast at startup; no secret fallbacks. Tests: `env.test.js` | Chunk 1 |
 | `K7` | Reusable components | TODO | Chunk 32 |
-| `K8` | State management split | TODO | Chunk 13 |
+| `K8` | State management split | Partial: split documented in `docs/architecture.md`; TanStack Query for projects, project tasks and notifications with socket cache updates; other screens migrate gradually | Chunk 13 |
 | `K9` | Docs + ARCHITECTURE | TODO. Partial: README + docs/architecture.md exist | Chunk 42 |
 | `K10` | Scalable AI structure | TODO | Chunk 21 |
 

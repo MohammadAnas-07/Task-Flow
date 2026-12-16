@@ -17,7 +17,7 @@ Task Flow's own visual spec. The live tokens are in `client/tailwind.config.js`.
 ## Typography
 - **Font:** Inter (open source, SIL Open Font License), weights 400, 500, 600, 700.
 - **Stack:** `Inter, system-ui, "Segoe UI", Roboto, sans-serif`.
-- **Status:** `client/index.html` already loads Inter. `tailwind.config.js` still names an older stack and switches to Inter in Chunk 13.
+- **Status:** `client/index.html` loads Inter once (weights 400-700, `display=swap`); `tailwind.config.js` uses the stack above.
 - **Numbers:** use `font-variant-numeric: tabular-nums` in tables, counters and durations.
 - **Code and variables** (`{{task.title}}`, IDs): `ui-monospace, Menlo, Consolas, monospace`.
 

@@ -1,5 +1,6 @@
-import { useState, useEffect, useContext } from 'react';
+import { useState, useEffect, useContext, useCallback, lazy, Suspense } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Trash2,
   Plus,
@@ -15,51 +16,44 @@ import {
   Download,
 } from 'lucide-react';
 import api from '../api/axios';
+import { fetchProject, fetchTasks } from '../api/queries';
+import { queryKeys, taskQueryParams } from '../lib/queryKeys';
+import { addTask, replaceTask, removeTask, moveTask } from '../lib/listCache';
 import { useAuth } from '../hooks/useAuth';
 import TaskCard from '../components/TaskCard';
-import TaskModal from '../components/TaskModal';
 import MemberList from '../components/MemberList';
 import LoadingSpinner from '../components/LoadingSpinner';
 import KanbanBoard from '../components/KanbanBoard';
 import ActivityFeed from '../components/ActivityFeed';
 import EmptyState from '../components/EmptyState';
 import KanbanFilterBar from '../components/KanbanFilterBar';
-import IntegrationsModal from '../components/IntegrationsModal';
-import ExportModal from '../components/ExportModal';
 import toast from 'react-hot-toast';
 import { motion } from 'framer-motion';
 import { DragDropContext } from '@hello-pangea/dnd';
 import { SocketContext } from '../context/SocketContext';
+
+// Modals load after first paint: TaskModal pulls in Yjs.
+const TaskModal = lazy(() => import('../components/TaskModal'));
+const IntegrationsModal = lazy(() => import('../components/IntegrationsModal'));
+const ExportModal = lazy(() => import('../components/ExportModal'));
+
+const EMPTY_FILTERS = { assigneeId: '', priority: '', tag: '', status: '', dueDateStart: '', dueDateEnd: '' };
+const DEFAULT_SORT = { sortBy: 'updatedAt', sortOrder: 'desc' };
+const EMPTY_LIST = [];
 
 export default function ProjectDetail() {
   const { id } = useParams();
   const { user } = useAuth();
   const navigate = useNavigate();
   const { socket, joinProject, leaveProject } = useContext(SocketContext);
-
-  const [project, setProject] = useState(null);
-  const [tasks, setTasks] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [tasksLoading, setTasksLoading] = useState(false);
-  const [error, setError] = useState(null);
+  const queryClient = useQueryClient();
 
   const [activeTab, setActiveTab] = useState('tasks');
   const [viewMode, setViewMode] = useState('board'); // 'board' | 'list'
 
   // Advanced Filters & Sort State
-  const [filters, setFilters] = useState({
-    assigneeId: '',
-    priority: '',
-    tag: '',
-    status: '',
-    dueDateStart: '',
-    dueDateEnd: '',
-  });
-
-  const [sort, setSort] = useState({
-    sortBy: 'updatedAt',
-    sortOrder: 'desc',
-  });
+  const [filters, setFilters] = useState(EMPTY_FILTERS);
+  const [sort, setSort] = useState(DEFAULT_SORT);
 
   const [taskModalOpen, setTaskModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState(null);
@@ -71,6 +65,34 @@ export default function ProjectDetail() {
   const [editName, setEditName] = useState('');
   const [editDescription, setEditDescription] = useState('');
   const [editLoading, setEditLoading] = useState(false);
+
+  const projectQuery = useQuery({ queryKey: queryKeys.project(id), queryFn: () => fetchProject(id) });
+  const project = projectQuery.data ?? null;
+  const loading = projectQuery.isPending;
+  const error = projectQuery.error && (projectQuery.error.response?.data?.error || 'Failed to load project');
+
+  const params = taskQueryParams(filters, sort);
+  const tasksQuery = useQuery({
+    queryKey: queryKeys.tasks(id, params),
+    queryFn: () => fetchTasks(id, params),
+    enabled: Boolean(project),
+  });
+  const tasks = tasksQuery.data ?? EMPTY_LIST;
+  const tasksLoading = tasksQuery.isLoading;
+
+  useEffect(() => {
+    if (tasksQuery.isError) toast.error('Failed to load tasks');
+  }, [tasksQuery.isError, tasksQuery.errorUpdatedAt]);
+
+  // Apply a list update to every cached task list of this project (all filter combinations).
+  const updateTasks = useCallback(
+    (fn) => queryClient.setQueriesData({ queryKey: queryKeys.projectTasks(id) }, (prev) => (prev ? fn(prev) : prev)),
+    [queryClient, id]
+  );
+  const setProject = useCallback(
+    (fn) => queryClient.setQueryData(queryKeys.project(id), (prev) => (prev ? fn(prev) : prev)),
+    [queryClient, id]
+  );
 
   // Derived state
   const members = project?.members || [];
@@ -87,7 +109,7 @@ export default function ProjectDetail() {
     return () => {
       if (id) leaveProject(id);
     };
-  }, [id]);
+  }, [id, joinProject, leaveProject]);
 
   // Real-time socket event listeners for project tasks
   useEffect(() => {
@@ -95,21 +117,18 @@ export default function ProjectDetail() {
 
     const handleTaskCreated = ({ task }) => {
       if (task.projectId === id) {
-        setTasks((prev) => {
-          if (prev.some((t) => t.id === task.id)) return prev;
-          return [task, ...prev];
-        });
+        updateTasks((prev) => addTask(prev, task));
       }
     };
 
     const handleTaskUpdated = ({ task }) => {
       if (task.projectId === id) {
-        setTasks((prev) => prev.map((t) => (t.id === task.id ? task : t)));
+        updateTasks((prev) => replaceTask(prev, task));
       }
     };
 
     const handleTaskDeleted = ({ taskId }) => {
-      setTasks((prev) => prev.filter((t) => t.id !== taskId));
+      updateTasks((prev) => removeTask(prev, taskId));
     };
 
     socket.on('task_created', handleTaskCreated);
@@ -121,90 +140,38 @@ export default function ProjectDetail() {
       socket.off('task_updated', handleTaskUpdated);
       socket.off('task_deleted', handleTaskDeleted);
     };
-  }, [socket, id]);
-
-  useEffect(() => {
-    const fetchProject = async () => {
-      try {
-        const { data } = await api.get(`/api/projects/${id}`);
-        setProject(data.project);
-        setEditName(data.project.name);
-        setEditDescription(data.project.description || '');
-      } catch (err) {
-        setError(err.response?.data?.error || 'Failed to load project');
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchProject();
-  }, [id]);
-
-  const fetchTasks = async () => {
-    if (!project) return;
-    setTasksLoading(true);
-    try {
-      const params = new URLSearchParams();
-      if (filters.assigneeId) params.append('assigneeId', filters.assigneeId);
-      if (filters.priority) params.append('priority', filters.priority);
-      if (filters.tag) params.append('tag', filters.tag);
-      if (filters.status) params.append('status', filters.status);
-      if (filters.dueDateStart) params.append('dueDateStart', filters.dueDateStart);
-      if (filters.dueDateEnd) params.append('dueDateEnd', filters.dueDateEnd);
-      if (sort.sortBy) params.append('sortBy', sort.sortBy);
-      if (sort.sortOrder) params.append('sortOrder', sort.sortOrder);
-
-      const { data } = await api.get(`/api/projects/${id}/tasks?${params}`);
-      setTasks(data.tasks);
-    } catch (err) {
-      toast.error('Failed to load tasks');
-    } finally {
-      setTasksLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchTasks();
-  }, [id, project, filters, sort]);
+  }, [socket, id, updateTasks]);
 
   const handleResetFilters = () => {
-    setFilters({
-      assigneeId: '',
-      priority: '',
-      tag: '',
-      status: '',
-      dueDateStart: '',
-      dueDateEnd: '',
-    });
-    setSort({
-      sortBy: 'updatedAt',
-      sortOrder: 'desc',
-    });
+    setFilters(EMPTY_FILTERS);
+    setSort(DEFAULT_SORT);
   };
 
   const handleTaskSuccess = (task, mode) => {
     if (mode === 'create') {
       // The task_created socket event may arrive first; add the task once.
-      setTasks((prev) => (prev.some((t) => t.id === task.id) ? prev : [task, ...prev]));
+      updateTasks((prev) => addTask(prev, task));
     } else {
-      setTasks((prev) => prev.map((t) => (t.id === task.id ? task : t)));
+      updateTasks((prev) => replaceTask(prev, task));
     }
   };
 
-  const handleDeleteTask = async (task) => {
+  // Stable handlers so memoized TaskCards skip re-rendering when unrelated page state changes.
+  const handleDeleteTask = useCallback(async (task) => {
     if (!window.confirm(`Delete task "${task.title}"?`)) return;
     try {
       await api.delete(`/api/projects/${id}/tasks/${task.id}`);
-      setTasks((prev) => prev.filter((t) => t.id !== task.id));
+      updateTasks((prev) => removeTask(prev, task.id));
       toast.success('Task deleted');
     } catch (err) {
       toast.error(err.response?.data?.error || 'Failed to delete task');
     }
-  };
+  }, [id, updateTasks]);
 
-  const handleEditTask = (task) => {
+  const handleEditTask = useCallback((task) => {
     setEditingTask(task);
     setTaskModalOpen(true);
-  };
+  }, []);
 
   const handleDragEnd = async (result) => {
     const { destination, source, draggableId } = result;
@@ -224,12 +191,9 @@ export default function ProjectDetail() {
     }
 
     // Optimistic update
-    const previousTasks = [...tasks];
-    setTasks((prev) =>
-      prev.map((t) =>
-        t.id === draggableId ? { ...t, status: newStatus, order: destination.index } : t
-      )
-    );
+    const listKey = queryKeys.tasks(id, params);
+    const previousTasks = tasks;
+    queryClient.setQueryData(listKey, (prev) => moveTask(prev, draggableId, newStatus, destination.index));
 
     try {
       await api.put(`/api/projects/${id}/tasks/${draggableId}`, {
@@ -237,7 +201,7 @@ export default function ProjectDetail() {
         order: destination.index,
       });
     } catch (err) {
-      setTasks(previousTasks);
+      queryClient.setQueryData(listKey, previousTasks);
       toast.error(err.response?.data?.error || 'Failed to update task status');
     }
   };
@@ -251,6 +215,7 @@ export default function ProjectDetail() {
         description: editDescription,
       });
       setProject((prev) => ({ ...prev, name: data.project.name, description: data.project.description }));
+      queryClient.invalidateQueries({ queryKey: queryKeys.projects(), exact: true });
       toast.success('Project updated');
       setEditingProject(false);
     } catch (err) {
@@ -266,6 +231,9 @@ export default function ProjectDetail() {
       await api.delete(`/api/projects/${id}`);
       toast.success('Project deleted');
       navigate('/projects');
+      // After navigating, so the unmounting page does not refetch the deleted project.
+      queryClient.removeQueries({ queryKey: queryKeys.project(id) });
+      queryClient.invalidateQueries({ queryKey: queryKeys.projects(), exact: true });
     } catch (err) {
       toast.error(err.response?.data?.error || 'Failed to delete project');
     }
@@ -388,7 +356,11 @@ export default function ProjectDetail() {
                 <>
                   <button
                     id="edit-project-btn"
-                    onClick={() => setEditingProject(true)}
+                    onClick={() => {
+                      setEditName(project.name);
+                      setEditDescription(project.description || '');
+                      setEditingProject(true);
+                    }}
                     className="btn-secondary flex-1 md:flex-none justify-center"
                   >
                     <Edit3 className="w-4 h-4" />
@@ -581,6 +553,7 @@ export default function ProjectDetail() {
         </motion.div>
       )}
 
+      <Suspense fallback={null}>
       {/* Task Modal */}
       <TaskModal
         isOpen={taskModalOpen}
@@ -608,6 +581,7 @@ export default function ProjectDetail() {
         projectId={id}
         projectName={project?.name}
       />
+      </Suspense>
     </motion.div>
   );
 }

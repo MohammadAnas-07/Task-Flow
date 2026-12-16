@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Plus, FolderKanban, CheckSquare, Sparkles, UserPlus } from 'lucide-react';
+import { Plus, FolderKanban, CheckSquare, Sparkles } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
 export default function FloatingActionMenu() {

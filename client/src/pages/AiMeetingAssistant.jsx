@@ -1,31 +1,28 @@
 import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { Sparkles, Bot, Trash2, ArrowRight, Loader2, CheckCircle2 } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
 import api from '../api/axios';
+import { fetchProjects } from '../api/queries';
+import { queryKeys } from '../lib/queryKeys';
 import toast from 'react-hot-toast';
 
 export default function AiMeetingAssistant() {
   const [notes, setNotes] = useState('');
-  const [projects, setProjects] = useState([]);
   const [selectedProjectId, setSelectedProjectId] = useState('');
   const [analyzing, setAnalyzing] = useState(false);
   const [creating, setCreating] = useState(false);
   const [tasks, setTasks] = useState([]);
 
+  const { data: projects = [], error: projectsError } = useQuery({ queryKey: queryKeys.projects(), queryFn: fetchProjects });
+
   useEffect(() => {
-    const fetchProjects = async () => {
-      try {
-        const { data } = await api.get('/api/projects');
-        setProjects(data.projects);
-        if (data.projects.length > 0) {
-          setSelectedProjectId(data.projects[0].id);
-        }
-      } catch (err) {
-        toast.error('Failed to load projects');
-      }
-    };
-    fetchProjects();
-  }, []);
+    if (projectsError) toast.error('Failed to load projects');
+  }, [projectsError]);
+
+  useEffect(() => {
+    if (!selectedProjectId && projects.length > 0) setSelectedProjectId(projects[0].id);
+  }, [projects, selectedProjectId]);
 
   const handleAnalyze = async () => {
     if (!notes.trim()) {

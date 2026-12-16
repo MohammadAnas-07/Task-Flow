@@ -16,7 +16,6 @@ import {
   Sparkles,
   TrendingUp
 } from 'lucide-react';
-import LogoIcon from './LogoIcon';
 
 const navItems = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, exact: true },
@@ -30,7 +29,7 @@ const navItems = [
 export default function Sidebar() {
   const location = useLocation();
   const navigate = useNavigate();
-  const { user, logout } = useAuth();
+  const { logout } = useAuth();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -57,7 +56,7 @@ export default function Sidebar() {
           <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 200" className="h-8 w-auto">
             <rect x="40" y="40" width="90" height="90" rx="24" fill="none" stroke="#1c1c1e" strokeWidth="8" />
             <rect x="75" y="75" width="90" height="90" rx="24" fill="none" stroke="#1c1c1e" strokeWidth="8" />
-            <text x="210" y="125" fontFamily="-apple-system, BlinkMacSystemFont, 'San Francisco', 'Helvetica Neue', sans-serif" fontSize="52" fontWeight="300" fill="#1c1c1e" letterSpacing="14">TASKFLOW</text>
+            <text x="210" y="125" fontFamily="Inter, system-ui, 'Segoe UI', Roboto, sans-serif" fontSize="52" fontWeight="400" fill="#1c1c1e" letterSpacing="14">TASKFLOW</text>
           </svg>
         ) : (
           <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" className="w-8 h-8">

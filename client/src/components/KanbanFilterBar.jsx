@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react';
-import { Filter, ArrowUpDown, Bookmark, Save, Trash2, X, Plus, Calendar, Tag, User as UserIcon, Check } from 'lucide-react';
+import { useState, useEffect, useCallback } from 'react';
+import { Filter, ArrowUpDown, Bookmark, Save, X, Calendar, Tag } from 'lucide-react';
 import api from '../api/axios';
 import toast from 'react-hot-toast';
 
@@ -17,7 +17,7 @@ export default function KanbanFilterBar({
   const [viewName, setViewName] = useState('');
   const [activeViewId, setActiveViewId] = useState(null);
 
-  const fetchSavedViews = async () => {
+  const fetchSavedViews = useCallback(async () => {
     if (!projectId) return;
     try {
       const { data } = await api.get(`/api/projects/${projectId}/saved-views`);
@@ -25,11 +25,11 @@ export default function KanbanFilterBar({
     } catch (err) {
       console.error('Failed to load saved views:', err);
     }
-  };
+  }, [projectId]);
 
   useEffect(() => {
     fetchSavedViews();
-  }, [projectId]);
+  }, [fetchSavedViews]);
 
   const handleSaveView = async (e) => {
     e.preventDefault();
@@ -58,18 +58,6 @@ export default function KanbanFilterBar({
     if (view.filters) setFilters(view.filters);
     if (view.sort) setSort(view.sort);
     toast.success(`Applied view "${view.name}"`);
-  };
-
-  const handleDeleteSavedView = async (viewId, e) => {
-    e.stopPropagation();
-    try {
-      await api.delete(`/api/projects/${projectId}/saved-views/${viewId}`);
-      setSavedViews((prev) => prev.filter((v) => v.id !== viewId));
-      if (activeViewId === viewId) setActiveViewId(null);
-      toast.success('Saved view deleted');
-    } catch (err) {
-      console.error('Failed to delete view:', err);
-    }
   };
 
   const isFilterActive =

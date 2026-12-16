@@ -1,6 +1,6 @@
 import { motion, AnimatePresence } from 'framer-motion';
 import { createPortal } from 'react-dom';
-import { X, Mail, CheckCircle2, FolderKanban, Activity, Calendar } from 'lucide-react';
+import { X, Mail, CheckCircle2, FolderKanban, Calendar } from 'lucide-react';
 import { Github } from 'lucide-react'; // use Github icon
 import { format } from 'date-fns';
 
