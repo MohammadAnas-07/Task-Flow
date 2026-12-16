@@ -64,9 +64,9 @@ export const withTimeout = <T>(promise: Promise<T>, ms: number, message: string)
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 };
 
-// Redis key prefix for every queue and worker. Unset in production (BullMQ default "bull"); tests set a
+// Redis key prefix for every queue and worker. Unset in production, so the BullMQ default "bull"; tests set a
 // unique one per file so parallel test files never take or obliterate each other's jobs.
-const prefix = (): string | undefined => process.env.QUEUE_PREFIX || undefined;
+const prefix = (): string => process.env.QUEUE_PREFIX || 'bull';
 
 export const getQueue = (name: string): Queue => {
   let queue = queues.get(name);

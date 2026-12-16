@@ -7,7 +7,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "lint": "eslint .",
-    "test": "node --test src/lib/scrub.test.js src/lib/listCache.test.js"
+    "test": "node --test src/lib/scrub.test.js src/lib/listCache.test.js",
+    "check:dist": "node scripts/check-dist.mjs"
   },
   "dependencies": {
     "@hello-pangea/dnd": "^18.0.1",

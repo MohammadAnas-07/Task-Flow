@@ -143,7 +143,7 @@ The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
 | `B14` | Row-level security | NOT APPLICABLE now: owner decision 2026-12-14, no RLS; app-layer authz + attack tests. Re-check in Chunk 41 | Chunk 41 |
 | `B15` | Webhook signatures | TODO | Chunk 18 |
 | `B16` | SSRF checks | TODO | Chunk 19 |
-| `B17` | No exposed source maps | DONE. `client/vite.config.js` sets `build.sourcemap: false`; `npm run build` emits no `*.map` files. Sentry stack traces stay minified (no private source map upload yet) | Chunk 13 |
+| `B17` | No exposed source maps | DONE. `client/vite.config.js` sets `build.sourcemap: false`; `npm run build` emits no `*.map` files; CI `npm run check:dist` (`client/scripts/check-dist.mjs`) fails on any map. Sentry stack traces stay minified (no private source map upload yet) | Chunk 13 |
 | `B18` | Default credentials | TODO | Chunk 40 |
 | `B18b` | Sensitive data out of logs | DONE: pino redact paths + whitelisting `err` serializer + `lib/scrub.js` (emails, bearer, JWT, Slack tokens, URL creds, OAuth query params); request logs show path only, no headers; ESLint `no-console: error` in server. Tested (`observability.test.js`) | Chunk 5 |
 | `B19` | Dependency audit | Partial: `npm audit --audit-level=high` in CI. Server 0 high/critical (audit fix + overrides for `effect`, `deepmerge-ts` under prisma). Client 2 high need majors (react-router-dom 7, vite 8); client audit step non-blocking until approved | Chunk 2 |
@@ -211,14 +211,14 @@ The chunk column comes from the `- IDs:` lines in `docs/phases.md`.
 | `E1.6` | Cache expensive queries | TODO | Chunk 38 |
 | `E1.7` | Fix N+1 | TODO | Chunk 38 |
 | `E1.8` | Debounce inputs | TODO | Chunk 31 |
-| `E1.9` | Code splitting | DONE. Route-level `React.lazy` in `client/src/App.jsx`; main JS 1,302.41 kB (gzip 394.17) -> 529.87 kB (gzip 171.87), 42 chunks. Evidence: `vite build` output | Chunk 13 |
+| `E1.9` | Code splitting | DONE. Route-level `React.lazy` in `client/src/App.jsx`; main JS 1,302.41 kB (gzip 394.17) -> 529.94 kB (gzip 171.87), 42 chunks. CI `check:dist` fails under 10 JS chunks or a main chunk over 600 kB | Chunk 13 |
 | `E1.10` | CDN for static assets | TODO | Chunk 38 |
 | `E1.11` | Server-side caching | TODO | Chunk 38 |
 | `E1.12` | Pagination | DONE. Workflow and run lists use opaque cursors (`createdAt desc, id desc`), limit 1-100 (default 20), filters status / workflowId / date range on existing indexes. BLUEPRINT 9.1/9.2 routes nest under `/api/projects/:projectId` (`/workflows...`, `/runs...`). Tests: `workflowApi.db.test.js` | Chunk 12 |
 | `E1.13` | Lighthouse before/after | TODO | Chunk 38 |
 | `E1.14` | Compress API payloads | TODO | Chunk 38 |
 | `E1.15` | Remove re-renders | Partial: `TaskCard` and `KanbanBoard` memoized with stable handlers (ProjectDetail, MyTasks); `SocketContext` value memoized; notification count derived. No profiler numbers yet (Chunk 38) | Chunk 13 |
-| `E1.16` | Minify JS/CSS | DONE. Vite production build minifies JS (esbuild) and CSS by default; noted in `client/vite.config.js`. Evidence: `vite build` output | Chunk 13 |
+| `E1.16` | Minify JS/CSS | DONE. Vite production build minifies JS (esbuild) and CSS by default; noted in `client/vite.config.js`. CI `check:dist` fails if the main chunk is not minified | Chunk 13 |
 | `E1.17` | Lazy-load images/routes | DONE for routes and heavy components (TaskModal/Yjs, Export, Integrations, Profile/Settings modals, Analytics/recharts). The app has no content images (only the SVG logo) | Chunk 13 |
 | `E1.18` | Defer non-critical scripts | DONE. Sentry is a separate chunk loaded only when `VITE_SENTRY_DSN` is set; one Inter load (400-700, `display=swap`), font stack switched to Inter | Chunk 13 |
 | `E1.19` | Remove unused deps/code | DONE. depcheck: removed `clsx`, `tailwind-merge` (no imports); postcss/tailwind/autoprefixer are used by `postcss.config.js`. Client lint 22 warnings -> 0 | Chunk 13 |

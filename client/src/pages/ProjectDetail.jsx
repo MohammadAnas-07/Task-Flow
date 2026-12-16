@@ -229,10 +229,11 @@ export default function ProjectDetail() {
     if (!window.confirm(`Delete project "${project.name}"? This will delete all tasks and members.`)) return;
     try {
       await api.delete(`/api/projects/${id}`);
-      queryClient.removeQueries({ queryKey: queryKeys.project(id) });
-      queryClient.invalidateQueries({ queryKey: queryKeys.projects(), exact: true });
       toast.success('Project deleted');
       navigate('/projects');
+      // After navigating, so the unmounting page does not refetch the deleted project.
+      queryClient.removeQueries({ queryKey: queryKeys.project(id) });
+      queryClient.invalidateQueries({ queryKey: queryKeys.projects(), exact: true });
     } catch (err) {
       toast.error(err.response?.data?.error || 'Failed to delete project');
     }

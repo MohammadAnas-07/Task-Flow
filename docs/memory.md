@@ -3,10 +3,12 @@
 Update at the end of every chunk. Newest first.
 
 ## Current state (2026-12-16, Chunk 13 in progress on `chunk-13-client-foundation`)
-- Client: route-level `React.lazy` + one Suspense fallback (loaders in Chunk 27). TaskModal (Yjs), Export, Integrations, Profile/Settings modals load lazily; Analytics (recharts) is its own route chunk. Main JS 1,302.41 kB (gzip 394.17) -> 529.87 kB (gzip 171.87).
+- Client: route-level `React.lazy` + one Suspense fallback (loaders in Chunk 27). TaskModal (Yjs), Export, Integrations, Profile/Settings modals load lazily; Analytics (recharts) is its own route chunk. Main JS 1,302.41 kB (gzip 394.17) -> 529.94 kB (gzip 171.87).
 - Sentry client is a lazy chunk, loaded only when `VITE_SENTRY_DSN` is set; errors before it loads are not reported. `vite:preloadError` reloads the page once (10 s guard) so tabs open across a deploy pick up the new chunks.
 - TanStack Query v5 (`@tanstack/react-query`): `lib/queryClient.js` (retry off, no refetch on focus), `lib/queryKeys.js`, `api/queries.js`, `lib/listCache.js`. Migrated: projects list (also AI assistant), project detail + tasks, notifications. `AuthContext` clears the cache on login, signup and logout (a 401 redirect reloads the page). State split documented in `docs/architecture.md`.
-- `build.sourcemap: false` explicit; no `.map` in `dist`. Sentry traces stay minified.
+- `build.sourcemap: false` explicit; no `.map` in `dist`. Sentry traces stay minified. CI runs `npm run check:dist` after the client build (no maps, >= 10 JS chunks, main chunk <= 600 kB, minified).
+- Lazy pages suspend inside `AppLayout` (sidebar/navbar stay); the outer Suspense in `App.jsx` covers Landing, Login, Signup and NotFound.
+- `QUEUE_PREFIX` falls back to `'bull'` explicitly, so production keys are unchanged.
 - Fonts: Tailwind stacks are Inter; `index.html` loads Inter once, weights 400-700, `display=swap`. Former weight-300 tokens (`lead-airy`, `button-large`) now 400.
 - Removed `clsx`, `tailwind-merge`. Client lint 0 warnings. Client `npm test` runs `scrub.test.js` and `listCache.test.js`.
 - Flaky `execution.db` "cancels between steps": cause was cross-file job pickup. Jest runs files in parallel against one Redis; `workflowTriggers.db.test.js` also runs an `EXECUTION_QUEUE` worker (without the test's mocks) and obliterates the queue in `afterAll`. Fix: `QUEUE_PREFIX` env (BullMQ `prefix`, unset in prod = default `bull`), set to a random value per test file in `jest.setup.js`. Before: 10/10 paired runs had failures; after: 20/20 green, full suite 421/421.

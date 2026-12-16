@@ -7,7 +7,7 @@ import { SocketProvider } from './context/SocketContext';
 import { queryClient } from './lib/queryClient';
 import ProtectedRoute from './components/ProtectedRoute';
 import AppLayout from './layouts/AppLayout';
-import LoadingSpinner from './components/LoadingSpinner';
+import PageFallback from './components/PageFallback';
 
 // Route-level code splitting: each page is its own chunk, fetched on first visit.
 const Login = lazy(() => import('./pages/Login'));
@@ -22,13 +22,6 @@ const AiMeetingAssistant = lazy(() => import('./pages/AiMeetingAssistant'));
 const Analytics = lazy(() => import('./pages/Analytics'));
 const Subscription = lazy(() => import('./pages/Subscription'));
 const Landing = lazy(() => import('./pages/Landing'));
-
-// Simple fallback; real loaders come in Chunk 27.
-const PageFallback = () => (
-  <div className="flex items-center justify-center min-h-[60vh]">
-    <LoadingSpinner size="lg" />
-  </div>
-);
 
 const router = createBrowserRouter([
   {
