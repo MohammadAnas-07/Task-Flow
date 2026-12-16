@@ -20,20 +20,27 @@ const nodeId = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/, 'Ids use letters, digit
 const position = z.strictObject({ x: z.number().min(-1e6).max(1e6), y: z.number().min(-1e6).max(1e6) });
 const type = z.string().min(1).max(64);
 
+const triggerShape = z.strictObject({ type, config: z.unknown().optional(), position: position.optional() });
+
 export const definitionSchema = z.strictObject({
   schemaVersion: z.literal(1),
-  trigger: z.strictObject({ type, config: z.unknown().optional(), position: position.optional() }),
+  trigger: triggerShape,
   nodes: z.array(z.strictObject({ id: nodeId, type, config: z.unknown().optional(), position: position.optional() })),
   edges: z.array(z.strictObject({ id: z.string().max(64).optional(), source: nodeId, target: nodeId, sourceHandle: z.string().max(32).optional() })),
 });
 
 export type WorkflowDefinition = z.infer<typeof definitionSchema>;
 
+// A saved draft may be unfinished: same shape, but the trigger is optional (the builder adds it later).
+const draftSchema = definitionSchema.extend({ trigger: triggerShape.optional() });
+export type WorkflowDraft = z.infer<typeof draftSchema>;
+
 export type DefinitionErrorCode =
   | InputProblemCode
   | 'INVALID_SHAPE'
   | 'UNKNOWN_NODE_TYPE'
   | 'INVALID_TRIGGER'
+  | 'MISSING_TRIGGER'
   | 'MULTIPLE_TRIGGERS'
   | 'INVALID_CONFIG'
   | 'RESERVED_NODE_ID'
@@ -64,12 +71,19 @@ export type ValidateResult =
 // maxRunDurationMs: the execution engine's run limit, passed in so this module stays free of engine imports.
 export type ValidateOptions = { maxRunDurationMs?: number };
 
+// validation: what publish would still reject (shown in the builder); errors: what makes the draft unsafe to store.
+export type DraftResult =
+  | { ok: true; draft: WorkflowDraft; validation: DefinitionError[]; warnings: DefinitionWarning[] }
+  | { ok: false; errors: DefinitionError[] };
+
 const issuePath = (prefix: (string | number)[], issue: z.core.$ZodIssue) =>
   [...prefix, ...issue.path].map(String).join('.');
 
-const checkConfigs = (def: WorkflowDefinition, errors: DefinitionError[]) => {
-  const trigger = getNodeDefinition(def.trigger.type);
-  if (!trigger || trigger.kind !== 'trigger') {
+const checkConfigs = (def: WorkflowDraft, errors: DefinitionError[]) => {
+  const trigger = def.trigger && getNodeDefinition(def.trigger.type);
+  if (!def.trigger) {
+    errors.push({ code: 'MISSING_TRIGGER', message: 'Add a trigger to start the workflow' });
+  } else if (!trigger || trigger.kind !== 'trigger') {
     errors.push({ code: 'INVALID_TRIGGER', nodeId: TRIGGER_ID, message: `"${def.trigger.type}" is not a trigger type` });
   } else {
     const result = trigger.validate(def.trigger.config ?? {});
@@ -99,9 +113,9 @@ const checkConfigs = (def: WorkflowDefinition, errors: DefinitionError[]) => {
 };
 
 // Returns the longest total delay (seconds) along any path from the trigger, or undefined when the graph is broken.
-const checkGraph = (def: WorkflowDefinition, errors: DefinitionError[]): number | undefined => {
+const checkGraph = (def: WorkflowDraft, errors: DefinitionError[]): number | undefined => {
   // Node id -> type; the trigger takes the reserved id.
-  const types = new Map<string, string>([[TRIGGER_ID, def.trigger.type]]);
+  const types = new Map<string, string>(def.trigger ? [[TRIGGER_ID, def.trigger.type]] : []);
   for (const n of def.nodes) {
     if (n.id === TRIGGER_ID) {
       errors.push({ code: 'RESERVED_NODE_ID', nodeId: n.id, message: `"${TRIGGER_ID}" is reserved for the trigger` });
@@ -157,19 +171,21 @@ const checkGraph = (def: WorkflowDefinition, errors: DefinitionError[]): number 
     }
   }
 
-  // Reachability from the trigger.
-  const reached = new Set<string>([TRIGGER_ID]);
-  const queue = [TRIGGER_ID];
-  while (queue.length > 0) {
-    for (const next of outgoing.get(queue.shift() as string) as string[]) {
-      if (!reached.has(next)) {
-        reached.add(next);
-        queue.push(next);
+  // Reachability from the trigger. Without one (drafts only) MISSING_TRIGGER already says it all.
+  if (def.trigger) {
+    const reached = new Set<string>([TRIGGER_ID]);
+    const queue = [TRIGGER_ID];
+    while (queue.length > 0) {
+      for (const next of outgoing.get(queue.shift() as string) as string[]) {
+        if (!reached.has(next)) {
+          reached.add(next);
+          queue.push(next);
+        }
       }
     }
-  }
-  for (const id of types.keys()) {
-    if (!reached.has(id)) errors.push({ code: 'UNREACHABLE_NODE', nodeId: id, message: 'Not connected to the trigger' });
+    for (const id of types.keys()) {
+      if (!reached.has(id)) errors.push({ code: 'UNREACHABLE_NODE', nodeId: id, message: 'Not connected to the trigger' });
+    }
   }
 
   // Kahn's algorithm: nodes left with incoming edges sit on (or behind) a cycle. Loops are not supported in the MVP.
@@ -218,32 +234,28 @@ const checkGraph = (def: WorkflowDefinition, errors: DefinitionError[]): number 
   return maxDelay;
 };
 
-export const validateDefinition = (input: unknown, options: ValidateOptions = {}): ValidateResult => {
+// Safety checks shared by publish and draft save: raw-input caps, shape, node/edge counts.
+const parseSafely = <T extends WorkflowDraft>(schema: z.ZodType<T>, input: unknown): { def: T } | { errors: DefinitionError[] } => {
   const problem = checkInput(input, DEFINITION_LIMITS.input);
-  if (problem) return { ok: false, errors: [{ code: problem.code, path: problem.path, message: problem.message }] };
+  if (problem) return { errors: [{ code: problem.code, path: problem.path, message: problem.message }] };
 
-  const parsed = definitionSchema.safeParse(input);
+  const parsed = schema.safeParse(input);
   if (!parsed.success) {
-    return {
-      ok: false,
-      errors: parsed.error.issues.map((issue) => ({ code: 'INVALID_SHAPE', path: issuePath([], issue), message: issue.message })),
-    };
+    return { errors: parsed.error.issues.map((issue) => ({ code: 'INVALID_SHAPE', path: issuePath([], issue), message: issue.message })) };
   }
   const def = parsed.data;
   if (def.nodes.length > DEFINITION_LIMITS.maxNodes) {
-    return { ok: false, errors: [{ code: 'TOO_MANY_NODES', message: `At most ${DEFINITION_LIMITS.maxNodes} nodes` }] };
+    return { errors: [{ code: 'TOO_MANY_NODES', message: `At most ${DEFINITION_LIMITS.maxNodes} nodes` }] };
   }
   if (def.edges.length > DEFINITION_LIMITS.maxEdges) {
-    return { ok: false, errors: [{ code: 'TOO_MANY_EDGES', message: `At most ${DEFINITION_LIMITS.maxEdges} connections` }] };
+    return { errors: [{ code: 'TOO_MANY_EDGES', message: `At most ${DEFINITION_LIMITS.maxEdges} connections` }] };
   }
+  return { def };
+};
 
-  const errors: DefinitionError[] = [];
-  checkConfigs(def, errors);
-  const maxDelaySeconds = checkGraph(def, errors);
-  if (errors.length > 0) return { ok: false, errors };
-
+const warningsFor = (def: WorkflowDraft, maxDelaySeconds: number | undefined, options: ValidateOptions): DefinitionWarning[] => {
   const warnings: DefinitionWarning[] = [];
-  if (def.trigger.type === 'task.updated' && !(def.trigger.config as { changedFields?: unknown } | undefined)?.changedFields) {
+  if (def.trigger?.type === 'task.updated' && !(def.trigger.config as { changedFields?: unknown } | undefined)?.changedFields) {
     warnings.push({
       code: 'TASK_UPDATED_WITHOUT_FILTER',
       message: 'Runs on every task edit, including kanban drags; set changedFields so only real changes start it',
@@ -256,5 +268,39 @@ export const validateDefinition = (input: unknown, options: ValidateOptions = {}
       message: `Delays add up to ${Math.round(maxDelaySeconds / 3600)} h on one path, but a run may last at most ${Math.round(limitMs / 3_600_000)} h, so it will fail`,
     });
   }
-  return { ok: true, definition: def, warnings };
+  return warnings;
+};
+
+export const validateDefinition = (input: unknown, options: ValidateOptions = {}): ValidateResult => {
+  const parsed = parseSafely(definitionSchema, input);
+  if ('errors' in parsed) return { ok: false, errors: parsed.errors };
+  const { def } = parsed;
+
+  const errors: DefinitionError[] = [];
+  checkConfigs(def, errors);
+  const maxDelaySeconds = checkGraph(def, errors);
+  if (errors.length > 0) return { ok: false, errors };
+  return { ok: true, definition: def, warnings: warningsFor(def, maxDelaySeconds, options) };
+};
+
+// Draft save: only the safety checks (plus unique node ids, which the builder relies on) can refuse it.
+// Everything publish would reject comes back as `validation` for the builder to show.
+export const validateDraft = (input: unknown, options: ValidateOptions = {}): DraftResult => {
+  const parsed = parseSafely(draftSchema, input);
+  if ('errors' in parsed) return { ok: false, errors: parsed.errors };
+  const { def } = parsed;
+
+  const ids = new Set<string>();
+  const idErrors: DefinitionError[] = [];
+  for (const n of def.nodes) {
+    if (n.id === TRIGGER_ID) idErrors.push({ code: 'RESERVED_NODE_ID', nodeId: n.id, message: `"${TRIGGER_ID}" is reserved for the trigger` });
+    else if (ids.has(n.id)) idErrors.push({ code: 'DUPLICATE_NODE_ID', nodeId: n.id, message: `Node id "${n.id}" is used more than once` });
+    ids.add(n.id);
+  }
+  if (idErrors.length > 0) return { ok: false, errors: idErrors };
+
+  const validation: DefinitionError[] = [];
+  checkConfigs(def, validation);
+  const maxDelaySeconds = checkGraph(def, validation);
+  return { ok: true, draft: def, validation, warnings: validation.length > 0 ? [] : warningsFor(def, maxDelaySeconds, options) };
 };

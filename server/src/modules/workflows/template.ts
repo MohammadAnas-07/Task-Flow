@@ -119,4 +119,5 @@ export const templateString = (min: number, max: number) =>
     })
     .refine((s) => invalidPlaceholders(s).length === 0, {
       message: 'Placeholders must be dotted paths like {{task.title}}',
-    });
+    })
+    .meta({ 'x-template': true }); // tells the builder (catalog JSON Schema) to offer the {{variable}} helper

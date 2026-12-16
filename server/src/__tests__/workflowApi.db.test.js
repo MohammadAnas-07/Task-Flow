@@ -215,11 +215,63 @@ describeDbRedis('workflow API', () => {
     });
   });
 
+  describe('builder lookups', () => {
+    it('catalog and integrations: any member reads, a non-member or unknown project gets 404', async () => {
+      for (const path of ['/workflow-catalog', '/workflow-integrations']) {
+        for (const who of ['owner', 'admin', 'member']) {
+          expect([path, who, (await call(who, 'get', `/${projectA.id}${path}`)).status]).toEqual([path, who, 200]);
+        }
+        expect((await call('outsider', 'get', `/${projectA.id}${path}`)).status).toBe(404);
+        expect((await call('outsider', 'get', `/nope${path}`)).status).toBe(404);
+        expect((await call('ownerB', 'get', `/${projectA.id}${path}`)).status).toBe(404);
+      }
+    });
+
+    it('catalog lists node types with JSON Schemas and trigger variables', async () => {
+      const res = await call('member', 'get', `/${projectA.id}/workflow-catalog`);
+      expect(res.body.nodes.find((n) => n.type === 'condition').handles).toEqual(['true', 'false']);
+      expect(res.body.triggers.find((t) => t.type === 'task.created').variables).toContain('task.title');
+    });
+
+    it('integrations list only connected Slack of this project, without credentials', async () => {
+      const res = await call('member', 'get', `/${projectA.id}/workflow-integrations`);
+      expect(res.body.items.map((i) => i.id)).toEqual([slackA.id]);
+      expect(Object.keys(res.body.items[0]).sort()).toEqual(['displayName', 'id', 'provider']);
+      const text = JSON.stringify(res.body);
+      expect(text).not.toContain(slackOff.id);
+      expect(text).not.toContain(slackB.id);
+      expect(text).not.toMatch(/hooks\.slack|encrypted|token/i);
+    });
+  });
+
   describe('validation', () => {
-    it('rejects an invalid draft with the typed error list and unknown body keys', async () => {
-      const bad = await call('owner', 'put', `/${projectA.id}/workflows/${wfA.id}`, { definition: { schemaVersion: 1, trigger: { type: 'nope' }, nodes: [], edges: [] } });
+    it('saves an incomplete draft with validation warnings; refuses unsafe drafts and unknown body keys', async () => {
+      const wf = await createWf(projectC.id, endOnly(), 'owner', 'lenient');
+      const incomplete = { schemaVersion: 1, nodes: [{ id: 'msg', type: 'action.slack.send_message', config: {}, position: { x: 1, y: 2 } }], edges: [] };
+      const saved = await call('owner', 'put', `/${projectC.id}/workflows/${wf.id}`, { definition: incomplete });
+      expect(saved.status).toBe(200);
+      expect(saved.body.workflow.draft).toEqual(incomplete);
+      expect(saved.body.validation.map((e) => e.code)).toEqual(expect.arrayContaining(['MISSING_TRIGGER', 'INVALID_CONFIG']));
+      expect(saved.body.validation.find((e) => e.code === 'INVALID_CONFIG').nodeId).toBe('msg');
+      const unknownTrigger = await call('owner', 'put', `/${projectC.id}/workflows/${wf.id}`, { definition: { schemaVersion: 1, trigger: { type: 'nope' }, nodes: [], edges: [] } });
+      expect(unknownTrigger.status).toBe(200);
+      expect(unknownTrigger.body.validation.map((e) => e.code)).toEqual(['INVALID_TRIGGER']);
+      // publish stays strict on the same draft
+      const pub = await call('owner', 'post', `/${projectC.id}/workflows/${wf.id}/publish`, {});
+      expect(pub.status).toBe(400);
+      expect(pub.body.errors[0].code).toBe('INVALID_TRIGGER');
+
+      const bad = await call('owner', 'put', `/${projectA.id}/workflows/${wfA.id}`, { definition: { schemaVersion: 2, nodes: [], edges: [] } });
       expect(bad.status).toBe(400);
       expect(bad.body.errors[0]).toEqual(expect.objectContaining({ code: expect.any(String), message: expect.any(String) }));
+      const dup = await call('owner', 'put', `/${projectA.id}/workflows/${wfA.id}`, {
+        definition: { schemaVersion: 1, nodes: [{ id: 'a', type: 'end' }, { id: 'a', type: 'end' }], edges: [] },
+      });
+      expect([dup.status, dup.body.errors[0].code]).toEqual([400, 'DUPLICATE_NODE_ID']);
+      const proto = await call('owner', 'put', `/${projectA.id}/workflows/${wfA.id}`, {
+        definition: JSON.parse('{"schemaVersion":1,"nodes":[],"edges":[],"__proto__":{"x":1}}'),
+      });
+      expect(proto.status).toBe(400);
       const extra = await call('owner', 'put', `/${projectA.id}/workflows/${wfA.id}`, { name: 'n', projectId: projectB.id });
       expect(extra.status).toBe(400);
       const big = await call('owner', 'put', `/${projectA.id}/workflows/${wfA.id}`, { definition: { pad: 'x'.repeat(70 * 1024) } });
@@ -248,7 +300,10 @@ describeDbRedis('workflow API', () => {
       const badField = await call('owner', 'put', `/${projectC.id}/workflows/${wf.id}`, {
         definition: def([{ id: 'e', type: 'end', config: {} }], { trigger: 'task.updated', config: { changedFields: ['order'] } }),
       });
-      expect(badField.status).toBe(400);
+      // a bad config saves as a draft (lenient) but comes back in validation, and publish refuses it
+      expect(badField.status).toBe(200);
+      expect(badField.body.validation.map((e) => [e.code, e.nodeId])).toEqual([['INVALID_CONFIG', 'trigger']]);
+      expect((await call('owner', 'post', `/${projectC.id}/workflows/${wf.id}/publish`, {})).status).toBe(400);
     });
   });
 

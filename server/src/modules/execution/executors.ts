@@ -137,11 +137,14 @@ const sendSlackMessage: NodeExecutor = {
 
 // A project's connected Slack integration, decided without loading or decrypting the token: a webhook, or a
 // stored token plus a channel (what slack.service sendSlackMessage needs to post).
-export const connectedSlackWhere = (projectId: string, integrationId: string): Prisma.IntegrationWhereInput => ({
-  id: integrationId,
+export const connectedSlackInProject = (projectId: string): Prisma.IntegrationWhereInput => ({
   projectId,
   type: 'SLACK',
   OR: [{ webhookUrl: { not: null } }, { channelId: { not: null }, encryptedAccessToken: { not: '' } }],
+});
+export const connectedSlackWhere = (projectId: string, integrationId: string): Prisma.IntegrationWhereInput => ({
+  ...connectedSlackInProject(projectId),
+  id: integrationId,
 });
 
 // Dry-run (test endpoint) stand-ins for executors with side effects: read-only checks, then describe what
